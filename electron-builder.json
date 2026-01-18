@@ -1,0 +1,26 @@
+{
+  "appId": "com.markup.app",
+  "productName": "Markup",
+  "directories": {
+    "output": "release/${version}"
+  },
+  "files": [
+    "dist",
+    "dist-electron",
+    "public/icon.png"
+  ],
+  "mac": {
+    "target": ["dmg"],
+    "category": "public.app-category.productivity",
+    "icon": "public/icon.png"
+  },
+  "win": {
+    "target": ["nsis"],
+    "icon": "public/icon.png"
+  },
+  "linux": {
+    "target": ["AppImage"],
+    "category": "Office",
+    "icon": "public/icon.png"
+  }
+}
