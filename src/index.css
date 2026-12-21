@@ -3,120 +3,54 @@
 @tailwind utilities;
 
 @layer base {
-  * {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-  }
-
   body {
-    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    overflow: hidden;
+    @apply overflow-hidden font-sans text-[#20252d] antialiased;
   }
-
-  #root {
-    width: 100vw;
-    height: 100vh;
-    overflow: hidden;
+  :focus-visible {
+    outline: 2px solid #2877ed;
+    outline-offset: -2px;
   }
+  button:disabled { @apply opacity-30 cursor-default; }
+  hr { @apply my-1.5 border-black/10; }
+  kbd { @apply text-xs rounded bg-gray-100 px-2 py-1 font-sans; }
+  input, textarea { user-select: text; }
+  ::-webkit-scrollbar { width: 11px; height: 11px; }
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 12px;
+    background: #2833453b;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: #28334566; }
+  ::-webkit-scrollbar-corner { background: transparent; }
 }
 
 @layer components {
-  .toolbar-button {
-    @apply px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 rounded transition-all duration-200;
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2;
+  .tool {
+    @apply relative inline-flex shrink-0 items-center justify-center w-8 h-8 rounded-lg text-gray-700;
+    @apply transition-colors enabled:hover:bg-black/[0.055] aria-pressed:bg-blue-50 aria-pressed:text-blue-700;
+    @apply aria-expanded:bg-blue-50 aria-expanded:text-blue-700;
   }
-
-  .icon-button {
-    @apply p-2 text-gray-600 hover:bg-gray-100 rounded transition-all duration-200;
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2;
+  .tool svg { @apply w-[18px] h-[18px]; stroke-width: 1.75; }
+  .divider { @apply w-px h-5 bg-black/10 mx-2; }
+  .primary {
+    @apply rounded-lg bg-blue-600 hover:bg-blue-700 transition-colors text-white text-sm font-medium px-4 py-2;
   }
-
-  .sidebar-tab {
-    @apply px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-50 cursor-pointer transition-all duration-200;
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset;
+  .field {
+    @apply block w-full rounded-lg bg-gray-50 px-3 py-2 border border-gray-200 text-sm;
   }
-
-  .sidebar-tab-active {
-    @apply text-gray-900 bg-gray-100 border-b-2 border-blue-500;
+  .popover {
+    @apply absolute p-1.5 text-[13px] rounded-xl border border-black/10 bg-white shadow-soft-lg animate-fade-in;
   }
+  .menu-item {
+    @apply flex items-center gap-2.5 px-2.5 py-2 w-full rounded-md hover:bg-gray-100 aria-pressed:text-blue-700 aria-pressed:bg-blue-50;
+  }
+  .menu-item svg { @apply w-4 h-4; }
 }
 
-@layer utilities {
-  /* Smooth animations */
-  .animate-fade-in {
-    animation: fadeIn 0.2s ease-in-out;
-  }
-
-  .animate-slide-in-right {
-    animation: slideInRight 0.3s ease-out;
-  }
-
-  .animate-slide-in-left {
-    animation: slideInLeft 0.3s ease-out;
-  }
-
-  .animate-scale-in {
-    animation: scaleIn 0.15s ease-out;
-  }
-
-  /* Page transitions */
-  .page-transition {
-    transition: opacity 0.2s ease-in-out, transform 0.2s ease-in-out;
-  }
-
-  /* Smooth scrolling */
-  .smooth-scroll {
-    scroll-behavior: smooth;
-  }
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes slideInRight {
-  from {
-    transform: translateX(-100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-@keyframes slideInLeft {
-  from {
-    transform: translateX(100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-@keyframes scaleIn {
-  from {
-    transform: scale(0.95);
-    opacity: 0;
-  }
-  to {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -1,110 +1,140 @@
-import { useEffect, RefObject } from 'react'
-import type { PDFRect } from '../types'
-import { useDocumentStore } from '../stores/documentStore'
+import { useEffect, useState, type RefObject } from 'react'
+import { useHighlightStore } from '../stores/highlightStore'
+import type { HighlightColor, PDFRect } from '../types'
 
-export interface SelectionData {
+interface SelectionPart {
+  pageNum: number
   text: string
   rects: PDFRect[]
-  pageNum: number
-  clientRects: DOMRect[]
 }
 
-function convertClientRectsToPDFRects(
-  clientRects: DOMRect[],
-  pageContainer: HTMLElement | null,
-  scale: number,
-  pageNum: number
-): PDFRect[] {
-  if (!pageContainer) {
-    console.warn('Page container not available for coordinate conversion')
-    return []
-  }
+interface SelectionData {
+  parts: SelectionPart[]
+  position: { x: number, y: number }
+}
 
-  const { getPageDimensions } = useDocumentStore.getState()
+function readSelection(): SelectionData | null {
+  const selection = window.getSelection()
+  if (!selection?.rangeCount || selection.isCollapsed) return null
+  const selected = selection.getRangeAt(0)
+  const parts: SelectionPart[] = []
+  let position: SelectionData['position'] | undefined
 
-  // Get page dimensions (async, but should be cached)
-  let pageHeight = 0
-  getPageDimensions(pageNum).then(dims => {
-    pageHeight = dims.height
-  }).catch(err => {
-    console.error('Error getting page dimensions:', err)
-  })
-
-  // If pageHeight not available yet, try synchronous access from cache
-  const pageDims = useDocumentStore.getState().pageDimensions.get(pageNum)
-  if (pageDims) {
-    pageHeight = pageDims.height
-  }
-
-  if (pageHeight === 0) {
-    console.warn('Page height not available for coordinate conversion')
-    return []
-  }
-
-  const pageBounds = pageContainer.getBoundingClientRect()
-
-  return clientRects.map(rect => {
-    // Adjust for page position
-    const relativeX = rect.left - pageBounds.left
-    const relativeY = rect.top - pageBounds.top
-
-    // Convert to PDF coordinates
-    // PDF uses bottom-left origin, viewport uses top-left origin
-    return {
-      x: relativeX / scale,
-      y: pageHeight - (relativeY / scale) - (rect.height / scale),
-      width: rect.width / scale,
-      height: rect.height / scale
+  // Split a drag across page boundaries. Ask only for individual text-node
+  // rectangles so fully selected wrapper spans don't paint duplicate boxes.
+  for (const page of document.querySelectorAll<HTMLElement>('.pdf-page-container')) {
+    const layer = page.querySelector('.textLayer')
+    if (!layer || !selected.intersectsNode(layer)) continue
+    const scale = Number(page.dataset.scale)
+    const bounds = page.getBoundingClientRect()
+    const rects: PDFRect[] = []
+    const text: string[] = []
+    const nodes = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
+    const part = new Range()
+    let node: Node | null
+    while ((node = nodes.nextNode())) {
+      if (!selected.intersectsNode(node)) continue
+      part.selectNodeContents(node)
+      if (selected.startContainer === node) part.setStart(node, selected.startOffset)
+      if (selected.endContainer === node) part.setEnd(node, selected.endOffset)
+      if (part.collapsed) continue
+      text.push(part.toString())
+      if (node.parentElement?.nextElementSibling?.tagName === 'BR') text.push('\n')
+      for (const box of part.getClientRects()) {
+        if (!box.width || !box.height) continue
+        position ??= { x: box.left + box.width / 2, y: box.top }
+        rects.push({
+          x: (box.left - bounds.left) / scale,
+          y: (bounds.bottom - box.bottom) / scale,
+          width: box.width / scale,
+          height: box.height / scale,
+        })
+      }
     }
-  })
+    const value = text.join('').trim()
+    if (rects.length && value) parts.push({ pageNum: Number(page.dataset.page), text: value, rects })
+  }
+  return parts.length && position ? { parts, position } : null
 }
 
-export function useTextSelection(
-  pageNumber: number,
-  scale: number,
-  containerRef: RefObject<HTMLDivElement>,
-  onSelection: (selection: SelectionData) => void
-) {
+function applySelection({ parts }: SelectionData, color: HighlightColor) {
+  const { addHighlight, setCurrentColor } = useHighlightStore.getState()
+  setCurrentColor(color)
+  for (const part of parts) addHighlight({ ...part, color })
+  window.getSelection()?.removeAllRanges()
+}
+
+export function highlightSelection() {
+  const data = readSelection()
+  if (!data) return false
+  applySelection(data, useHighlightStore.getState().currentColor)
+  return true
+}
+
+export function useTextSelection(containerRef: RefObject<HTMLDivElement>) {
+  const [picker, setPicker] = useState<SelectionData | null>(null)
   useEffect(() => {
-    const handleSelectionChange = () => {
-      const selection = window.getSelection()
-      if (!selection || selection.isCollapsed) return
-
-      const selectedText = selection.toString().trim()
-      if (!selectedText) return
-
-      // Check if selection is within this page's text layer
-      const container = containerRef.current
-      if (!container) return
-
-      const range = selection.getRangeAt(0)
-      const commonAncestor = range.commonAncestorContainer
-
-      // Check if the selection is within this page's container
-      if (!container.contains(commonAncestor)) return
-
-      const clientRects = Array.from(range.getClientRects())
-      if (clientRects.length === 0) return
-
-      // Convert to PDF coordinates
-      const pdfRects = convertClientRectsToPDFRects(
-        clientRects,
-        container,
-        scale,
-        pageNumber
-      )
-
-      if (pdfRects.length === 0) return
-
-      onSelection({
-        text: selectedText,
-        rects: pdfRects,
-        pageNum: pageNumber,
-        clientRects
-      })
+    const container = containerRef.current
+    if (!container) return
+    let dragging = false
+    let timer: number | undefined
+    const dismiss = () => setPicker(null)
+    const start = (event: PointerEvent) => {
+      window.clearTimeout(timer)
+      dragging = event.button === 0 && event.target instanceof Element && !!event.target.closest('.textLayer')
+      dismiss()
+    }
+    const finish = () => {
+      if (!dragging) return
+      dragging = false
+      // Wait until Chromium has finalized the selection after pointerup.
+      timer = window.setTimeout(() => {
+        const data = readSelection()
+        if (!data) return
+        const { highlightMode, currentColor } = useHighlightStore.getState()
+        if (highlightMode) applySelection(data, currentColor)
+        else setPicker(data)
+      }, 0)
+    }
+    const context = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.textLayer')) return
+      const data = readSelection()
+      if (!data) return
+      event.preventDefault()
+      setPicker({ ...data, position: { x: event.clientX, y: event.clientY } })
+    }
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismiss()
+    }
+    const selectionChanged = () => {
+      if (!window.getSelection()?.rangeCount) dismiss()
     }
 
-    document.addEventListener('selectionchange', handleSelectionChange)
-    return () => document.removeEventListener('selectionchange', handleSelectionChange)
-  }, [pageNumber, scale, containerRef, onSelection])
+    container.addEventListener('pointerdown', start)
+    window.addEventListener('pointerup', finish)
+    container.addEventListener('contextmenu', context)
+    container.addEventListener('scroll', dismiss)
+    window.addEventListener('resize', dismiss)
+    window.addEventListener('keydown', keydown)
+    document.addEventListener('selectionchange', selectionChanged)
+    return () => {
+      window.clearTimeout(timer)
+      container.removeEventListener('pointerdown', start)
+      window.removeEventListener('pointerup', finish)
+      container.removeEventListener('contextmenu', context)
+      container.removeEventListener('scroll', dismiss)
+      window.removeEventListener('resize', dismiss)
+      window.removeEventListener('keydown', keydown)
+      document.removeEventListener('selectionchange', selectionChanged)
+    }
+  }, [containerRef])
+
+  return {
+    picker,
+    onColorSelect: (color: HighlightColor) => {
+      if (picker) applySelection(picker, color)
+      setPicker(null)
+    },
+    onClose: () => setPicker(null),
+  }
 }

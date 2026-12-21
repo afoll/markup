@@ -1,44 +1,52 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { ElectronAPI } from '../api'
 
-// Expose protected methods that allow the renderer process to use
-// the ipcRenderer without exposing the entire object
-contextBridge.exposeInMainWorld('electronAPI', {
-  // File operations
+// Only pass values across the bridge, never an IPC event or caller-supplied
+// channel. In particular, only a real, disk-backed File can grant drop access.
+const api: ElectronAPI = {
   openFileDialog: () => ipcRenderer.invoke('open-file-dialog'),
-  readPdfFile: (filePath: string) => ipcRenderer.invoke('read-pdf-file', filePath),
+  pathForDroppedFile: async file => ipcRenderer.invoke('dropped-file', webUtils.getPathForFile(file)),
+  readPdfFile: path => ipcRenderer.invoke('read-pdf-file', path),
+  exportMarkdown: (path, content) => ipcRenderer.invoke('export-markdown', path, content),
+  exportSearchablePdf: (path, data) => ipcRenderer.invoke('export-searchable-pdf', path, data),
 
-  // Highlight operations
-  saveHighlights: (fileUrl: string, highlights: any[]) =>
-    ipcRenderer.invoke('save-highlights', fileUrl, highlights),
-  loadHighlights: (fileUrl: string) =>
-    ipcRenderer.invoke('load-highlights', fileUrl),
+  onOpenFile(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, path: string) => callback(path)
+    ipcRenderer.on('open-file', listener)
+    ipcRenderer.send('open-listening', true)
+    return () => {
+      ipcRenderer.removeListener('open-file', listener)
+      ipcRenderer.send('open-listening', false)
+    }
+  },
 
-  // Bookmark operations
-  saveBookmarks: (fileUrl: string, bookmarks: any[]) =>
-    ipcRenderer.invoke('save-bookmarks', fileUrl, bookmarks),
-  loadBookmarks: (fileUrl: string) =>
-    ipcRenderer.invoke('load-bookmarks', fileUrl),
+  onCloseRequested(callback) {
+    const listener = async () => {
+      let accepted = false
+      try {
+        accepted = await callback()
+      } finally {
+        ipcRenderer.send('close-response', accepted)
+      }
+    }
+    ipcRenderer.on('close-requested', listener)
+    ipcRenderer.send('close-listening', true)
+    return () => {
+      ipcRenderer.removeListener('close-requested', listener)
+      ipcRenderer.send('close-listening', false)
+    }
+  },
 
-  // Preferences
+  saveHighlights: (path, highlights) => ipcRenderer.invoke('save-highlights', path, highlights),
+  loadHighlights: path => ipcRenderer.invoke('load-highlights', path),
+  saveBookmarks: (path, bookmarks) => ipcRenderer.invoke('save-bookmarks', path, bookmarks),
+  loadBookmarks: path => ipcRenderer.invoke('load-bookmarks', path),
   getPreferences: () => ipcRenderer.invoke('get-preferences'),
-  savePreferences: (preferences: any) =>
-    ipcRenderer.invoke('save-preferences', preferences),
-})
-
-// Type declaration for TypeScript
-export interface ElectronAPI {
-  openFileDialog: () => Promise<string | null>
-  readPdfFile: (filePath: string) => Promise<{ success: boolean; data?: Uint8Array; fileName?: string; error?: string }>
-  saveHighlights: (fileUrl: string, highlights: any[]) => Promise<boolean>
-  loadHighlights: (fileUrl: string) => Promise<any[]>
-  saveBookmarks: (fileUrl: string, bookmarks: any[]) => Promise<boolean>
-  loadBookmarks: (fileUrl: string) => Promise<any[]>
-  getPreferences: () => Promise<any>
-  savePreferences: (preferences: any) => Promise<boolean>
+  savePreferences: preferences => ipcRenderer.invoke('save-preferences', preferences),
+  getRecentFiles: () => ipcRenderer.invoke('get-recent-files'),
+  clearRecentFiles: () => ipcRenderer.invoke('clear-recent-files'),
+  getSavedPosition: path => ipcRenderer.invoke('get-saved-position', path),
+  savePage: (path, page, fraction) => ipcRenderer.invoke('save-page', path, page, fraction),
 }
 
-declare global {
-  interface Window {
-    electronAPI: ElectronAPI
-  }
-}
+contextBridge.exposeInMainWorld('electronAPI', api)

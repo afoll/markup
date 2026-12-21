@@ -1,68 +1,30 @@
-import { useHighlightStore } from '../../stores/highlightStore'
+import { colors, useHighlightStore } from '../../stores/highlightStore'
 import { useDocumentStore } from '../../stores/documentStore'
-import type { HighlightColor } from '../../types'
+import { openMenu } from '../../stores/uiStore'
 
-interface HighlightOverlayProps {
-  pageNumber: number
-  scale: number
-}
-
-const colorMap: Record<HighlightColor, string> = {
-  yellow: '#ffeb3b',
-  green: '#4caf50',
-  blue: '#2196f3',
-  pink: '#e91e63',
-  orange: '#ff9800'
-}
-
-function HighlightOverlay({ pageNumber, scale }: HighlightOverlayProps) {
-  const { getHighlightsForPage, setSelectedHighlight } = useHighlightStore()
-  const { pageDimensions } = useDocumentStore()
-
-  const pageHighlights = getHighlightsForPage(pageNumber)
-
-  if (pageHighlights.length === 0) return null
-
-  const pageDims = pageDimensions.get(pageNumber)
-  if (!pageDims) return null
-
-  const pageHeight = pageDims.height
-
-  const handleHighlightClick = (highlightId: string) => {
-    setSelectedHighlight(highlightId)
-  }
-
-  const handleRightClick = (e: React.MouseEvent, highlightId: string) => {
-    e.preventDefault()
-    setSelectedHighlight(highlightId)
-    // Context menu will be shown in parent component
-  }
+export default function HighlightOverlay({ pageNumber, scale }: { pageNumber: number, scale: number }) {
+  const height = useDocumentStore(s => s.pageDimensions.get(pageNumber)?.height)
+  const marks = useHighlightStore()
+  const highlights = marks.getHighlightsForPage(pageNumber)
+  if (!height || !highlights.length) return null
 
   return (
-    <div className="absolute inset-0 pointer-events-none">
-      <svg className="w-full h-full">
-        {pageHighlights.map((highlight) => (
-          <g key={highlight.id}>
-            {highlight.rects.map((rect, idx) => (
-              <rect
-                key={`${highlight.id}-${idx}`}
-                x={rect.x * scale}
-                y={(pageHeight - rect.y - rect.height) * scale}
-                width={rect.width * scale}
-                height={rect.height * scale}
-                fill={colorMap[highlight.color]}
-                fillOpacity={0.4}
-                className="pointer-events-auto cursor-pointer hover:opacity-60 transition-opacity"
-                style={{ mixBlendMode: 'multiply' }}
-                onClick={() => handleHighlightClick(highlight.id)}
-                onContextMenu={(e) => handleRightClick(e, highlight.id)}
-              />
-            ))}
-          </g>
-        ))}
-      </svg>
-    </div>
+    <svg className="absolute inset-0 w-full h-full pointer-events-none mix-blend-multiply">
+      {highlights.map(h => (
+        <g className="animate-fade-in" key={h.id}>
+          {h.rects.map((rect, i) => (
+            <rect key={i} x={rect.x * scale} y={(height - rect.y - rect.height) * scale}
+              width={rect.width * scale} height={rect.height * scale}
+              fill={colors[h.color]} fillOpacity={0.48} rx={1.5}
+              stroke={marks.selectedHighlightId === h.id ? colors[h.color] : 'none'}
+              className="highlight-rect pointer-events-auto cursor-pointer hover:opacity-70"
+              onClick={event => openMenu('highlight', h.id, event)}
+              onContextMenu={event => openMenu('highlight', h.id, event)}>
+              <title>Change color, copy or delete</title>
+            </rect>
+          ))}
+        </g>
+      ))}
+    </svg>
   )
 }
-
-export default HighlightOverlay

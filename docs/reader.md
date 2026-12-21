@@ -1,0 +1,65 @@
+# Using Markup
+
+**Upgrading from 1.0 or earlier?** Open each previously annotated PDF once at its original location before renaming or moving it. This links the old path-based notes to the PDF's contents.
+
+## Open a document
+
+Choose **Open PDF**, drop a file into the window, or pass a PDF path to Markup on the command line. The reader remembers where you stopped within a page and shows up to eight recent files. **Clear list** hides the history. It leaves paths, fingerprints, annotations and reading positions in the local library.
+
+- Use **Page layout** to switch between continuous scrolling, single pages and two-page spreads. Click the zoom percentage for fit options, presets or a custom value from 25% to 500%.
+- Select text and choose a color. For repeated highlights, turn on the highlighter before selecting text. Click a highlight to recolor, copy or delete it.
+- Press **Ctrl+F** to find a word or phrase. Toggle case sensitivity or whole words in the search bar. Press **Ctrl+Enter** to select the current match, then use **Ctrl+C** to copy, **Ctrl+H** to highlight or **Ctrl+B** to bookmark it.
+- Press **Ctrl+B** to bookmark your reading position. Select a passage first to bookmark that passage and use its text as a suggested title. Add a note if you like. Drag bookmarks to change their order, or use the move buttons.
+- Open the sidebar to jump by thumbnail, filter highlights by color or search your saved text and notes. Drag its right edge to resize.
+- Press **Ctrl+E** to save a Markdown file with your bookmarks in sidebar order, notes and highlighted passages grouped by page. Sending someone the PDF alone leaves out your notes.
+- Use **More options** to auto-hide the toolbar. Move the pointer to the top edge to reveal it or press **Ctrl+T** to pin it again.
+
+## Search a scan
+
+Choose **More options → Recognize text** and select the current page or all pages. English text recognition runs locally using the bundled Tesseract engine and skips pages that already have text. You can cancel during a long document. Completed pages remain searchable and selectable. Check quotations against the scan because recognition can make mistakes.
+
+By default, Markup saves recognized text on this computer in the app profile's IndexedDB storage. Uncheck **Save recognized text on this computer** to keep new results only while the PDF is open. Markup uses this temporary mode automatically when it prompts for a PDF password. Use **Clear recognized text** in the same dialog to remove this PDF's recognized text while keeping your highlights and bookmarks.
+
+## Save a searchable PDF
+
+Open the original scan and choose **⋯ → Save searchable PDF…**. Markup reuses any text it has already recognized. If only part of the file has been processed, check **Recognize remaining scans before saving** to cover the rest. Otherwise, unprocessed scans stay image-only. Choose where to save the new file. The suggested name ends in ` - searchable.pdf`.
+
+For a new scan, you can also use **⋯ → Recognize text…**, select **All pages** and check **Save a searchable PDF when finished**. The separate option to save recognized text on this computer controls Markup's local cache.
+
+The copy keeps all pages, original images and existing PDF text. The invisible text layer makes recognized words searchable, selectable and copyable in other PDF readers. Clear the local cache any time without affecting the exported file. Markup's notes, highlights and bookmarks stay in your library. Export those separately with **Ctrl+E**.
+
+Check names, figures and quotes against the page before relying on OCR. Blank or unreadable pages may have no text. Anyone with the exported file can extract the recognized text. Use an unencrypted, unsigned PDF for export. The original file cannot be selected as the destination.
+
+## Keyboard shortcuts
+
+Use Command in place of Ctrl on macOS where the operating system permits.
+
+| Action | Keys |
+| --- | --- |
+| Open or close a PDF | Ctrl+O or Ctrl+W |
+| Find | Ctrl+F |
+| Next or previous match in Find | Enter or Shift+Enter |
+| Select the current match and close Find | Ctrl+Enter |
+| Highlight selection, or toggle highlight mode with no selection | Ctrl+H |
+| Add a bookmark | Ctrl+B |
+| Open highlights or bookmarks | Ctrl+Shift+H or Ctrl+Shift+B |
+| Toggle sidebar | `Ctrl+\` |
+| Toggle toolbar | Ctrl+T |
+| Undo or redo an annotation edit | Ctrl+Z to undo, Ctrl+Shift+Z or Ctrl+Y to redo |
+| Save pending annotations | Ctrl+S |
+| Export notes to Markdown | Ctrl+E |
+| Zoom in or out | Ctrl++ or Ctrl+− |
+| Actual size | Ctrl+0 |
+| Fit width, whole page or height | Ctrl+1, Ctrl+2 or Ctrl+3 |
+| Previous or next page or spread | ← or →, Page Up or Page Down |
+| First or last page | Home or End |
+| Close an overlay or panel | Escape |
+| Keyboard help | ? |
+
+## Storage and limits
+
+Markup automatically saves highlights, bookmarks, preferences and reading positions to `markup.db` in Electron's user data directory. On Windows the usual location is `%APPDATA%\Markup\markup.db`. Close the app before backing up this file. The database includes highlighted text and notes in plain text, including those from password-protected PDFs. Document passwords are never saved by Markup.
+
+Markup matches documents by their file contents. Identical copies share annotations and reading progress, even after a move or rename. A revised PDF with different bytes gets its own record. Undo and redo cover the last 50 annotation edits while a document is open.
+
+The reader opens one local file at a time, up to 500 MB. It does not edit PDFs or sync files to the cloud. The ZIP build uses the same local profile as the installed app.

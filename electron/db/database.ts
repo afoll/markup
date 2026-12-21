@@ -1,346 +1,259 @@
-import path from 'path'
-import { app } from 'electron'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import type { BookmarkRecord, HighlightRecord, RecentFile } from '../api'
 
-let db: any = null
-let Database: any = null
-
-// Input validation and sanitization utilities
-function sanitizeString(input: string, maxLength: number = 1000, fieldName: string = 'input'): string {
-  if (typeof input !== 'string') {
-    throw new Error(`Invalid ${fieldName}: must be a string`)
-  }
-
-  if (input.length > maxLength) {
-    throw new Error(`Invalid ${fieldName}: exceeds maximum length of ${maxLength} characters`)
-  }
-
-  // Remove null bytes that could cause issues
-  const sanitized = input.replace(/\0/g, '')
-
-  return sanitized.trim()
+function validateFraction(fraction: number) {
+  if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) throw new Error('Invalid page position')
+  return fraction
 }
 
-function validateFileUrl(fileUrl: string): string {
-  const sanitized = sanitizeString(fileUrl, 2000, 'file URL')
-
-  if (sanitized.length === 0) {
-    throw new Error('File URL cannot be empty')
-  }
-
-  return sanitized
+interface FileRecord {
+  id: number
+  content_hash: string | null
+  last_page: number
+  last_fraction: number
+  last_opened: number
 }
 
-function validateFileName(fileName: string): string {
-  const sanitized = sanitizeString(fileName, 500, 'file name')
-
-  if (sanitized.length === 0) {
-    throw new Error('File name cannot be empty')
+function validateHighlight(mark: HighlightRecord) {
+  if (!['yellow', 'green', 'blue', 'pink', 'orange'].includes(mark.color)
+      || !Array.isArray(mark.rects) || mark.rects.length === 0
+      || !mark.rects.every(r => r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0)) {
+    throw new Error('Invalid highlight data. The saved annotations have been left intact.')
   }
-
-  // Check for path traversal in file name
-  if (sanitized.includes('..') || sanitized.includes('/') || sanitized.includes('\\')) {
-    throw new Error('File name contains invalid characters')
-  }
-
-  return sanitized
+  return mark
 }
 
-// Try to load better-sqlite3 (optional dependency)
-try {
-  Database = require('better-sqlite3')
-} catch (error) {
-  console.warn('better-sqlite3 not available - persistence features will be disabled until Phase 3')
-}
+/** Use Electron's own SQLite runtime against the original Markup database. */
+export class Library {
+  private readonly db: DatabaseSync
 
-export function initDatabase() {
-  if (!Database) {
-    console.log('Skipping database initialization (better-sqlite3 not installed)')
-    return
-  }
+  constructor(filePath: string) {
+    this.db = new DatabaseSync(filePath)
+    this.db.exec(`
+      PRAGMA busy_timeout = 3000;
+      CREATE TABLE IF NOT EXISTS files (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        file_url TEXT UNIQUE NOT NULL,
+        file_name TEXT NOT NULL,
+        last_opened INTEGER NOT NULL,
+        last_page INTEGER DEFAULT 1,
+        last_zoom REAL DEFAULT 100.0
+      );
 
-  const userDataPath = app.getPath('userData')
-  const dbPath = path.join(userDataPath, 'markup.db')
+      CREATE TABLE IF NOT EXISTS highlights (
+        id TEXT PRIMARY KEY,
+        file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        page_num INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        color TEXT NOT NULL,
+        rects TEXT NOT NULL,
+        timestamp INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_highlights_file_page ON highlights(file_id, page_num);
 
-  db = new Database(dbPath)
+      CREATE TABLE IF NOT EXISTS bookmarks (
+        id TEXT PRIMARY KEY,
+        file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        page_num INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        note TEXT,
+        order_index INTEGER NOT NULL,
+        timestamp INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_bookmarks_file ON bookmarks(file_id, order_index);
 
-  // Create tables
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS files (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      file_url TEXT UNIQUE NOT NULL,
-      file_name TEXT NOT NULL,
-      last_opened INTEGER NOT NULL,
-      last_page INTEGER DEFAULT 1,
-      last_zoom REAL DEFAULT 100.0
-    );
-
-    CREATE TABLE IF NOT EXISTS highlights (
-      id TEXT PRIMARY KEY,
-      file_id INTEGER NOT NULL,
-      page_num INTEGER NOT NULL,
-      text TEXT NOT NULL,
-      color TEXT NOT NULL,
-      rects TEXT NOT NULL,
-      timestamp INTEGER NOT NULL,
-      FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_highlights_file_page
-    ON highlights(file_id, page_num);
-
-    CREATE TABLE IF NOT EXISTS bookmarks (
-      id TEXT PRIMARY KEY,
-      file_id INTEGER NOT NULL,
-      page_num INTEGER NOT NULL,
-      title TEXT NOT NULL,
-      note TEXT,
-      order_index INTEGER NOT NULL,
-      timestamp INTEGER NOT NULL,
-      FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_bookmarks_file
-    ON bookmarks(file_id, order_index);
-
-    CREATE TABLE IF NOT EXISTS preferences (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    );
-  `)
-
-  console.log('Database initialized at:', dbPath)
-}
-
-export function getDatabase(): any {
-  if (!db) {
-    throw new Error('Database not initialized')
-  }
-  return db
-}
-
-function getOrCreateFileId(fileUrl: string, fileName: string): number {
-  if (!db) {
-    throw new Error('Database not initialized')
-  }
-
-  // Validate and sanitize inputs
-  const sanitizedFileUrl = validateFileUrl(fileUrl)
-  const sanitizedFileName = validateFileName(fileName)
-
-  // Try to get existing file
-  const existingFile = db.prepare('SELECT id FROM files WHERE file_url = ?').get(sanitizedFileUrl)
-
-  if (existingFile) {
-    // Update last_opened timestamp
-    db.prepare('UPDATE files SET last_opened = ? WHERE id = ?').run(Date.now(), existingFile.id)
-    return existingFile.id
-  }
-
-  // Create new file record
-  const result = db.prepare(`
-    INSERT INTO files (file_url, file_name, last_opened)
-    VALUES (?, ?, ?)
-  `).run(sanitizedFileUrl, sanitizedFileName, Date.now())
-
-  return result.lastInsertRowid as number
-}
-
-export function saveHighlightsToDb(fileUrl: string, highlights: any[]): boolean {
-  if (!db) {
-    console.warn('Database not initialized, cannot save highlights')
-    return false
-  }
-
-  try {
-    // Begin transaction for atomicity
-    db.prepare('BEGIN TRANSACTION').run()
-
-    // Get or create file record
-    const fileName = path.basename(fileUrl)
-    const fileId = getOrCreateFileId(fileUrl, fileName)
-
-    // Delete existing highlights for this file
-    db.prepare('DELETE FROM highlights WHERE file_id = ?').run(fileId)
-
-    // Insert new highlights
-    const insertStmt = db.prepare(`
-      INSERT INTO highlights (id, file_id, page_num, text, color, rects, timestamp)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      CREATE TABLE IF NOT EXISTS preferences (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
     `)
+    // Migrate in place. A legacy row has no digest until the original path
+    // is opened successfully for the first time in this version.
+    this.transaction(() => {
+      const columns = this.db.prepare('PRAGMA table_info(files)').all()
+      if (!columns.some(c => c.name === 'content_hash')) {
+        this.db.exec('ALTER TABLE files ADD COLUMN content_hash TEXT')
+      }
+      if (!columns.some(c => c.name === 'last_fraction')) {
+        this.db.exec('ALTER TABLE files ADD COLUMN last_fraction REAL NOT NULL DEFAULT 0')
+      }
+      if (!this.db.prepare('PRAGMA table_info(bookmarks)').all().some(c => c.name === 'fraction')) {
+        this.db.exec('ALTER TABLE bookmarks ADD COLUMN fraction REAL')
+      }
+      this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_files_hash ON files(content_hash)')
+    })
+  }
 
-    for (const highlight of highlights) {
-      insertStmt.run(
-        highlight.id,
-        fileId,
-        highlight.pageNum,
-        highlight.text,
-        highlight.color,
-        JSON.stringify(highlight.rects),
-        highlight.timestamp
-      )
-    }
+  close() {
+    this.db.close()
+  }
 
-    // Commit transaction
-    db.prepare('COMMIT').run()
-
-    return true
-  } catch (error) {
-    // Rollback on error
+  // A failed write must never leave the document with half its annotations.
+  private transaction(write: () => void) {
+    this.db.exec('BEGIN IMMEDIATE')
     try {
-      db.prepare('ROLLBACK').run()
-    } catch (rollbackError) {
-      console.error('Error rolling back transaction:', rollbackError)
+      write()
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
     }
-    console.error('Error saving highlights to database:', error)
-    return false
-  }
-}
-
-export function loadHighlightsFromDb(fileUrl: string): any[] {
-  if (!db) {
-    console.warn('Database not initialized, cannot load highlights')
-    return []
   }
 
-  try {
-    // Validate input
-    const sanitizedFileUrl = validateFileUrl(fileUrl)
+  private file(filePath: string) {
+    // Prefer an exact legacy key. Explorer, the picker and a command line
+    // can supply the same Windows path with different drive case or slashes.
+    const exact = this.db.prepare('SELECT * FROM files WHERE file_url = ?').get(filePath)
+    const row = exact ?? (process.platform === 'win32'
+      ? this.db.prepare("SELECT * FROM files WHERE replace(file_url, '/', '\\') = ? COLLATE NOCASE")
+        .get(path.normalize(filePath))
+      : undefined)
+    return row as unknown as FileRecord | undefined
+  }
 
-    // Get file record
-    const file = db.prepare('SELECT id FROM files WHERE file_url = ?').get(sanitizedFileUrl)
+  // One row per distinct PDF. file_url is its most recent location. When
+  // another PDF takes that path, keep the old row and all its annotations
+  // under a non-filesystem key until those bytes are opened again.
+  identify(filePath: string, fingerprint: string) {
+    if (!/^[a-f0-9]{64}$/.test(fingerprint)) throw new Error('Invalid PDF fingerprint')
+    this.transaction(() => {
+      const atPath = this.file(filePath)
+      if (atPath?.content_hash === fingerprint) return
+      const known = this.db.prepare('SELECT * FROM files WHERE content_hash = ?')
+        .get(fingerprint) as unknown as FileRecord | undefined
 
-    if (!file) {
-      // File not found, no highlights to load
-      return []
-    }
-
-    // Query highlights for this file
-    const highlights = db.prepare(`
-      SELECT id, page_num, text, color, rects, timestamp
-      FROM highlights
-      WHERE file_id = ?
-      ORDER BY timestamp ASC
-    `).all(file.id)
-
-    // Parse rects JSON back to objects with error handling
-    return highlights.map((highlight: any) => {
-      let rects
-      try {
-        rects = JSON.parse(highlight.rects)
-
-        // Validate that rects is an array
-        if (!Array.isArray(rects)) {
-          console.error('Invalid rects format for highlight:', highlight.id, '- expected array, got:', typeof rects)
-          rects = []
+      if (atPath?.content_hash) {
+        this.db.prepare('UPDATE files SET file_url = ?, last_opened = 0 WHERE id = ?')
+          .run('sha256:' + atPath.content_hash, atPath.id)
+      } else if (atPath && known) {
+        // Two independently annotated legacy paths contain identical bytes.
+        // Preserve both sets of marks and use the latest reading position.
+        this.db.prepare('UPDATE highlights SET file_id = ? WHERE file_id = ?').run(known.id, atPath.id)
+        this.db.prepare(`
+          UPDATE bookmarks SET file_id = ?, order_index = order_index +
+            (SELECT COALESCE(MAX(order_index) + 1, 0) FROM bookmarks WHERE file_id = ?)
+          WHERE file_id = ?
+        `).run(known.id, known.id, atPath.id)
+        if (atPath.last_opened > known.last_opened) {
+          this.db.prepare('UPDATE files SET last_page = ?, last_fraction = ?, last_opened = ? WHERE id = ?')
+            .run(atPath.last_page, atPath.last_fraction, atPath.last_opened, known.id)
         }
-      } catch (error) {
-        console.error('Failed to parse rects JSON for highlight:', highlight.id, error)
-        rects = []
+        this.db.prepare('DELETE FROM files WHERE id = ?').run(atPath.id)
       }
 
-      return {
-        id: highlight.id,
-        pageNum: highlight.page_num,
-        text: highlight.text,
-        color: highlight.color,
-        rects: rects,
-        timestamp: highlight.timestamp
+      const id = known?.id ?? (atPath && !atPath.content_hash ? atPath.id : this.createFile(filePath))
+      this.db.prepare('UPDATE files SET file_url = ?, file_name = ?, content_hash = ? WHERE id = ?')
+        .run(filePath, path.basename(filePath), fingerprint, id)
+      // Invalid stored data must not commit a move or displace the open PDF.
+      this.loadHighlights(filePath)
+      this.loadBookmarks(filePath)
+    })
+  }
+
+  private createFile(filePath: string) {
+    return this.db.prepare(`
+      INSERT INTO files (file_url, file_name, last_opened)
+      VALUES (?, ?, 0)
+    `).run(filePath, path.basename(filePath)).lastInsertRowid
+  }
+
+  private fileId(filePath: string) {
+    return this.file(filePath)?.id ?? this.createFile(filePath)
+  }
+
+  getSavedPosition(filePath: string) {
+    const file = this.file(filePath)
+    return { page: file?.last_page ?? 1, fraction: file?.last_fraction ?? 0 }
+  }
+
+  savePage(filePath: string, page: number, fraction = 0) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page number')
+    this.db.prepare('UPDATE files SET last_page = ?, last_fraction = ?, last_opened = ? WHERE id = ?')
+      .run(page, validateFraction(fraction), Date.now(), this.fileId(filePath))
+  }
+
+  getRecentFiles(): RecentFile[] {
+    return this.db.prepare(`
+      SELECT file_url AS path, file_name AS name, last_page AS page FROM files
+      WHERE last_opened > 0
+      ORDER BY last_opened DESC, id DESC LIMIT 8
+    `).all() as unknown as RecentFile[]
+  }
+
+  clearRecentFiles() {
+    // Keep the files table's foreign keys and reading positions intact.
+    this.db.exec('UPDATE files SET last_opened = 0 WHERE last_opened > 0')
+  }
+
+  saveHighlights(filePath: string, highlights: HighlightRecord[]) {
+    this.transaction(() => {
+      const id = this.fileId(filePath)
+      this.db.prepare('DELETE FROM highlights WHERE file_id = ?').run(id)
+      const insert = this.db.prepare(`
+        INSERT INTO highlights (id, file_id, page_num, text, color, rects, timestamp)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `)
+      for (const mark of highlights) {
+        validateHighlight(mark)
+        insert.run(mark.id, id, mark.pageNum, mark.text, mark.color, JSON.stringify(mark.rects), mark.timestamp)
       }
     })
-  } catch (error) {
-    console.error('Error loading highlights from database:', error)
-    return []
-  }
-}
-
-export function saveBookmarksToDb(fileUrl: string, bookmarks: any[]): boolean {
-  if (!db) {
-    console.warn('Database not initialized, cannot save bookmarks')
-    return false
   }
 
-  try {
-    // Begin transaction for atomicity
-    db.prepare('BEGIN TRANSACTION').run()
-
-    // Get or create file record
-    const fileName = path.basename(fileUrl)
-    const fileId = getOrCreateFileId(fileUrl, fileName)
-
-    // Delete existing bookmarks for this file
-    db.prepare('DELETE FROM bookmarks WHERE file_id = ?').run(fileId)
-
-    // Insert new bookmarks
-    const insertStmt = db.prepare(`
-      INSERT INTO bookmarks (id, file_id, page_num, title, note, order_index, timestamp)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `)
-
-    for (const bookmark of bookmarks) {
-      insertStmt.run(
-        bookmark.id,
-        fileId,
-        bookmark.pageNum,
-        bookmark.title,
-        bookmark.note || null,
-        bookmark.order,  // Map 'order' field to 'order_index' column
-        bookmark.timestamp
-      )
-    }
-
-    // Commit transaction
-    db.prepare('COMMIT').run()
-
-    return true
-  } catch (error) {
-    // Rollback on error
-    try {
-      db.prepare('ROLLBACK').run()
-    } catch (rollbackError) {
-      console.error('Error rolling back transaction:', rollbackError)
-    }
-    console.error('Error saving bookmarks to database:', error)
-    return false
-  }
-}
-
-export function loadBookmarksFromDb(fileUrl: string): any[] {
-  if (!db) {
-    console.warn('Database not initialized, cannot load bookmarks')
-    return []
+  loadHighlights(filePath: string): HighlightRecord[] {
+    const file = this.file(filePath)
+    if (!file) return []
+    const rows = this.db.prepare(`
+      SELECT id, page_num AS pageNum, text, color, rects, timestamp
+      FROM highlights WHERE file_id = ? ORDER BY timestamp
+    `).all(file.id) as unknown as Array<Omit<HighlightRecord, 'rects'> & { rects: string }>
+    return rows.map(row => validateHighlight({ ...row, rects: JSON.parse(row.rects) }))
   }
 
-  try {
-    // Validate input
-    const sanitizedFileUrl = validateFileUrl(fileUrl)
+  saveBookmarks(filePath: string, bookmarks: BookmarkRecord[]) {
+    this.transaction(() => {
+      const id = this.fileId(filePath)
+      this.db.prepare('DELETE FROM bookmarks WHERE file_id = ?').run(id)
+      const insert = this.db.prepare(`
+        INSERT INTO bookmarks (id, file_id, page_num, title, note, order_index, timestamp, fraction)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      for (const mark of bookmarks) {
+        const fraction = mark.fraction === undefined ? null : validateFraction(mark.fraction)
+        insert.run(mark.id, id, mark.pageNum, mark.title, mark.note ?? null, mark.order, mark.timestamp, fraction)
+      }
+    })
+  }
 
-    // Get file record
-    const file = db.prepare('SELECT id FROM files WHERE file_url = ?').get(sanitizedFileUrl)
-
-    if (!file) {
-      // File not found, no bookmarks to load
-      return []
-    }
-
-    // Query bookmarks for this file, ordered by order_index
-    const bookmarks = db.prepare(`
-      SELECT id, page_num, title, note, order_index, timestamp
-      FROM bookmarks
-      WHERE file_id = ?
-      ORDER BY order_index ASC
-    `).all(file.id)
-
-    // Map database columns to Bookmark interface
-    return bookmarks.map((bookmark: any) => ({
-      id: bookmark.id,
-      pageNum: bookmark.page_num,
-      title: bookmark.title,
-      note: bookmark.note,
-      order: bookmark.order_index,  // Map 'order_index' column to 'order' field
-      timestamp: bookmark.timestamp
+  loadBookmarks(filePath: string): BookmarkRecord[] {
+    const file = this.file(filePath)
+    if (!file) return []
+    const rows = this.db.prepare(`
+      SELECT id, page_num AS pageNum, title, note, order_index AS "order", timestamp, fraction
+      FROM bookmarks WHERE file_id = ? ORDER BY order_index
+    `).all(file.id) as unknown as Array<Omit<BookmarkRecord, 'note' | 'fraction'> & {
+      note: string | null; fraction: number | null
+    }>
+    return rows.map(({ note, fraction, ...row }) => ({
+      ...row,
+      ...(note === null ? {} : { note }),
+      ...(fraction === null ? {} : { fraction: validateFraction(fraction) }),
     }))
-  } catch (error) {
-    console.error('Error loading bookmarks from database:', error)
-    return []
+  }
+
+  getPreferences(): Record<string, unknown> {
+    const rows = this.db.prepare('SELECT key, value FROM preferences').all() as { key: string; value: string }[]
+    return Object.fromEntries(rows.map(({ key, value }) => [key, JSON.parse(value)]))
+  }
+
+  savePreferences(preferences: Record<string, unknown>) {
+    this.transaction(() => {
+      const upsert = this.db.prepare('INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)')
+      for (const [key, value] of Object.entries(preferences)) {
+        upsert.run(key, JSON.stringify(value))
+      }
+    })
+    return true
   }
 }

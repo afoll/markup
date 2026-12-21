@@ -1,122 +1,51 @@
 # Markup
 
-A lightweight, beautiful PDF reader inspired by Apple's Preview.
+[![CI](https://github.com/afoll/markup/actions/workflows/ci.yml/badge.svg)](https://github.com/afoll/markup/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-## Features
+Markup is a desktop PDF reader for working through long documents. Find a passage, highlight it, add a bookmark and export your notes as Markdown. For scanned documents, run English OCR offline and save a searchable copy you can open in another reader.
 
-### Phase 1 (Current) ✅
-- PDF viewing with zoom and navigation
-- Multiple zoom modes (fit width, fit height, fit page, custom %)
-- View modes (single page, continuous scroll, two-page spread)
-- Keyboard shortcuts for navigation and zoom
-- File open dialog
-- Clean, minimalist UI
+![Markup showing a selected passage and five highlight colors in a sample gardening guide](docs/reader.png)
 
-### Coming Soon
-- **Phase 2**: Text search with real-time highlighting
-- **Phase 3**: Text highlighting with persistence
-- **Phase 4**: Bookmarks with notes
-- **Phase 5**: Polish, animations, and optimization
+[Reader guide and shortcuts](docs/reader.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Privacy and security](SECURITY.md)
 
-## Tech Stack
+## Try it from source
 
-- **Electron** - Desktop app framework
-- **React** + **TypeScript** - UI framework
-- **Vite** - Build tool
-- **PDF.js** - PDF rendering
-- **Tailwind CSS** - Styling
-- **Zustand** - State management
-- **SQLite** - Local data persistence
+Use Node.js 24 and npm. Windows x64 is the tested desktop target. The source tree does not include installers.
 
-## Getting Started
-
-### Prerequisites
-
-- Node.js 18 or higher
-- npm or yarn
-
-### Installation
-
-```bash
-# Install dependencies
-npm install
+```sh
+git clone https://github.com/afoll/markup.git
+cd markup
+npm ci
+npm start
 ```
 
-### Development
+The first run may download Electron. Drag a PDF into the window or press **Ctrl+O**. Press **?** for keyboard shortcuts. Development builds have their own library.
 
-```bash
-# Start development server (with hot reload)
-npm run dev
-```
+## Reading and annotation
 
-This will:
-1. Start the Vite dev server for the React app
-2. Launch Electron with the app loaded
-3. Open DevTools automatically
+- Switch between continuous scrolling, single pages and two-page spreads. Only nearby pages and thumbnails are rendered.
+- Use **Ctrl+F** to find text. Press **Ctrl+Enter** to select a result, then **Ctrl+H** to highlight it or **Ctrl+B** to bookmark the passage.
+- Press **Ctrl+E** to export highlights and bookmark notes. Markup saves annotations locally and leaves the original PDF unchanged.
+- Choose **⋯ → Save searchable PDF** to make a copy with selectable text. Markup reuses previous OCR and can recognize any remaining scans. Check names, numbers and quotations against the original.
 
-### Building
+## Files and privacy
 
-```bash
-# Type check
-npm run type-check
+Open one local PDF at a time, up to 500 MB. Text recognition runs on the device. Identical copies share annotations, even after a move or rename. Revised files have separate records. Searchable PDF export requires an unsigned, unencrypted document.
 
-# Build for production
-npm run build
+Markup keeps paths, highlights and notes in a local SQLite database, including passages from protected files. Recognized text is cached locally by default for documents that open without a password prompt. See [storage and limits](docs/reader.md#storage-and-limits) before sharing files or backing up your library.
 
-# Create distributable packages
-npm run package
-```
+## Build and verify
 
-The distributable packages will be in `release/` directory.
+| Command | What it does |
+| --- | --- |
+| `npm run check` | Lints, runs unit tests, type-checks and builds the app |
+| `npm run preview` | Opens the compiled app after a build |
+| `npm run smoke` | Builds and exercises Electron offline with a disposable profile and generated PDFs |
+| `npm run release:win` | Builds the Windows x64 installer and ZIP, compares their contents and tests the extracted app |
 
-## Keyboard Shortcuts
-
-| Action | Shortcut |
-|--------|----------|
-| Open file | `Ctrl+O` / `Cmd+O` |
-| Find | `Ctrl+F` / `Cmd+F` |
-| Toggle sidebar | `Ctrl+\` / `Cmd+\` |
-| Zoom in | `Ctrl++` / `Cmd++` |
-| Zoom out | `Ctrl+-` / `Cmd+-` |
-| Reset zoom | `Ctrl+0` / `Cmd+0` |
-| Fit to width | `Ctrl+1` / `Cmd+1` |
-| Fit to page | `Ctrl+2` / `Cmd+2` |
-| Next page | `→` or `Page Down` |
-| Previous page | `←` or `Page Up` |
-| First page | `Home` |
-| Last page | `End` |
-
-## Project Structure
-
-```
-markup/
-├── electron/              # Electron main and preload processes
-│   ├── main/             # Main process
-│   ├── preload/          # Preload scripts
-│   └── db/               # SQLite database
-├── src/                  # React application
-│   ├── components/       # UI components
-│   ├── stores/           # Zustand state stores
-│   ├── hooks/            # Custom React hooks
-│   ├── types/            # TypeScript type definitions
-│   └── App.tsx           # Root component
-├── dist/                 # Built renderer files
-├── dist-electron/        # Built Electron files
-└── release/              # Distributable packages
-```
-
-## Development Phases
-
-This project is being built incrementally:
-
-1. **Phase 1 (Current)**: Foundation - Basic PDF viewer ✅
-2. **Phase 2**: Search functionality
-3. **Phase 3**: Highlighting system
-4. **Phase 4**: Bookmarks
-5. **Phase 5**: Polish and optimization
-
-See [CLAUDE.md](CLAUDE.md) for detailed architecture and implementation notes.
+Local Windows builds go to `release/<version>/` and are unsigned by default. See [the build instructions](CONTRIBUTING.md#windows-packages) and [architecture notes](docs/architecture.md) for details.
 
 ## License
 
-MIT
+Markup is available under the [MIT license](LICENSE). Packages include separate notices for third-party code, fonts and OCR data.

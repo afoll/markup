@@ -1,265 +1,147 @@
 import { create } from 'zustand'
-import type { SearchStore, SearchMatch, PDFRect } from '../types'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { SearchStore, SearchMatch } from '../types'
+import { compileQuery, indexPage, matchPage } from '../lib/search'
 import { useDocumentStore } from './documentStore'
 
-export const useSearchStore = create<SearchStore>((set, get) => ({
-  query: '',
-  isActive: false,
-  caseSensitive: false,
-  wholeWord: false,
-  matches: [],
-  currentMatchIndex: -1,
+const indexes = new WeakMap<PDFDocumentProxy, Map<number, ReturnType<typeof indexPage>>>()
+let request = 0
 
-  setQuery: (query: string) => {
-    set({ query })
-    // Trigger search automatically when query changes
-    if (query.trim()) {
-      get().performSearch()
-    } else {
-      set({ matches: [], currentMatchIndex: -1 })
-    }
-  },
+// OCR may have replaced one or more previously empty text layers.
+export function refreshSearch(pageNum?: number) {
+  const { pdfDocument } = useDocumentStore.getState()
+  if (!pdfDocument) return
+  if (pageNum === undefined) indexes.delete(pdfDocument)
+  else indexes.get(pdfDocument)?.delete(pageNum)
+  const { isActive, query, performSearch } = useSearchStore.getState()
+  if (isActive && query.trim()) void performSearch()
+}
 
-  performSearch: async () => {
-    const { query, caseSensitive, wholeWord } = get()
-    console.log('[SearchStore] Performing search:', { query, caseSensitive, wholeWord })
+function emptyResults() {
+  return {
+    matches: [],
+    matchesByPage: new Map<number, SearchMatch[]>(),
+    currentMatchIndex: -1,
+    pendingMatch: null,
+    selectOnArrival: false,
+    isSearching: false,
+    hasText: false,
+    skippedPages: 0,
+  }
+}
 
-    if (!query.trim()) {
-      set({ matches: [], currentMatchIndex: -1 })
-      return
-    }
+export const useSearchStore = create<SearchStore>((set, get) => {
+  function move(delta: number, selectOnArrival = false) {
+    const { matches, currentMatchIndex } = get()
+    if (!matches.length) return
+    const index = (currentMatchIndex + delta + matches.length) % matches.length
+    set({ currentMatchIndex: index, pendingMatch: matches[index], selectOnArrival })
+  }
 
-    const { pdfDocument, getPageText } = useDocumentStore.getState()
+  return {
+    query: '',
+    isActive: false,
+    focusRequest: 0,
+    caseSensitive: false,
+    wholeWord: false,
+    ...emptyResults(),
 
-    if (!pdfDocument) {
-      console.warn('[SearchStore] ⚠ No document loaded')
-      return
-    }
+    openSearch: () => set(state => ({ isActive: true, focusRequest: state.focusRequest + 1 })),
 
-    const matches: SearchMatch[] = []
+    closeSearch: () => {
+      request++
+      set({ isActive: false, query: '', ...emptyResults() })
+    },
 
-    // Search through all pages
-    for (let pageNum = 1; pageNum <= pdfDocument.numPages; pageNum++) {
-      try {
-        const textContent = await getPageText(pageNum)
+    setQuery: query => {
+      set({ query })
+      void get().performSearch()
+    },
 
-        // Build full text for the page and track character positions
-        let pageText = ''
-        const textItems: Array<{
-          str: string
-          transform: number[]
-          width: number
-          height: number
-          hasEOL: boolean
-          fontSize: number
-        }> = []
-        const charToItemMap: Array<{ itemIndex: number; charIndex: number }> = []
+    toggleCaseSensitive: () => {
+      set(state => ({ caseSensitive: !state.caseSensitive }))
+      void get().performSearch()
+    },
 
-        textContent.items.forEach((item: any) => {
-          if (item.str) {
-            const itemIndex = textItems.length
+    toggleWholeWord: () => {
+      set(state => ({ wholeWord: !state.wholeWord }))
+      void get().performSearch()
+    },
 
-            // Store font size and other useful metrics from the transform
-            const [scaleX, , , scaleY] = item.transform
-            const fontSize = Math.abs(scaleY)
+    nextMatch: () => move(1),
+    previousMatch: () => move(-1),
+    selectMatch: () => move(0, true),
 
-            textItems.push({
-              str: item.str,
-              transform: item.transform,
-              width: item.width,
-              height: item.height,
-              hasEOL: item.hasEOL || false,
-              fontSize: fontSize
-            })
-
-            // Map each character position to its text item
-            for (let i = 0; i < item.str.length; i++) {
-              charToItemMap.push({ itemIndex, charIndex: i })
-            }
-
-            pageText += item.str
-          }
-        })
-
-        // Prepare search query
-        let searchQuery = query
-        let searchText = pageText
-
-        if (!caseSensitive) {
-          searchQuery = searchQuery.toLowerCase()
-          searchText = searchText.toLowerCase()
-        }
-
-        // Find all matches in the page
-        let searchIndex = 0
-        let matchIndex = 0
-
-        while (true) {
-          const foundIndex = searchText.indexOf(searchQuery, searchIndex)
-
-          if (foundIndex === -1) break
-
-          // Check whole word if needed
-          if (wholeWord) {
-            const beforeChar = foundIndex > 0 ? searchText[foundIndex - 1] : ' '
-            const afterChar = foundIndex + searchQuery.length < searchText.length
-              ? searchText[foundIndex + searchQuery.length]
-              : ' '
-
-            if (!/\s/.test(beforeChar) || !/\s/.test(afterChar)) {
-              searchIndex = foundIndex + 1
-              continue
-            }
-          }
-
-          // Calculate bounding boxes for the match
-          const rects: PDFRect[] = []
-          const matchLength = query.length
-          const matchStartPos = foundIndex
-          const matchEndPos = foundIndex + matchLength - 1
-
-          // Track which text items we've already processed
-          const processedItems = new Set<number>()
-
-          for (let charPos = matchStartPos; charPos <= matchEndPos; charPos++) {
-            if (charPos >= charToItemMap.length) break
-
-            const { itemIndex } = charToItemMap[charPos]
-
-            // Skip if we've already processed this text item
-            if (processedItems.has(itemIndex)) continue
-            processedItems.add(itemIndex)
-
-            const textItem = textItems[itemIndex]
-
-            // PDF.js transform: [scaleX, skewY, skewX, scaleY, translateX, translateY]
-            const [scaleX, , , scaleY, tx, ty] = textItem.transform
-
-            // Find which characters in this text item are part of the match
-            let itemMatchStart = textItem.str.length
-            let itemMatchEnd = -1
-
-            for (let i = matchStartPos; i <= matchEndPos; i++) {
-              if (i < charToItemMap.length && charToItemMap[i].itemIndex === itemIndex) {
-                const charIdx = charToItemMap[i].charIndex
-                itemMatchStart = Math.min(itemMatchStart, charIdx)
-                itemMatchEnd = Math.max(itemMatchEnd, charIdx)
-              }
-            }
-
-            // Calculate position using character width estimation
-            const totalWidth = textItem.width * scaleX
-            const height = textItem.height * Math.abs(scaleY)
-
-            // Estimate relative character widths (will be normalized)
-            const getRelativeCharWidth = (char: string): number => {
-              if (char === ' ') return 0.25
-              if ('iljI!|;:,.\'"`'.includes(char)) return 0.4
-              if ('mwMW'.includes(char)) return 1.4
-              if (char === char.toUpperCase() && char !== char.toLowerCase()) return 1.1
-              return 1.0
-            }
-
-            // Calculate relative widths for all characters
-            const relativeWidths = Array.from(textItem.str).map(getRelativeCharWidth)
-            const totalRelativeWidth = relativeWidths.reduce((sum, w) => sum + w, 0)
-
-            // Normalize to actual total width
-            const normalizedWidths = relativeWidths.map(w => (w / totalRelativeWidth) * totalWidth)
-
-            // Calculate cumulative width before match start
-            let xOffset = 0
-            for (let i = 0; i < itemMatchStart; i++) {
-              xOffset += normalizedWidths[i]
-            }
-
-            // Calculate width of matched portion
-            let matchWidth = 0
-            for (let i = itemMatchStart; i <= itemMatchEnd; i++) {
-              matchWidth += normalizedWidths[i]
-            }
-
-            const x = tx + xOffset
-            const width = matchWidth
-
-            rects.push({
-              x: x,
-              y: ty,
-              width: width,
-              height: height
-            })
-          }
-
-          matches.push({
-            pageNum,
-            matchIndex: matches.length,
-            text: pageText.substring(foundIndex, foundIndex + query.length),
-            rects
-          })
-
-          searchIndex = foundIndex + 1
-          matchIndex++
-        }
-      } catch (error) {
-        console.error(`Error searching page ${pageNum}:`, error)
+    performSearch: async () => {
+      const id = ++request
+      const { query, caseSensitive, wholeWord } = get()
+      const { pdfDocument, getPageText } = useDocumentStore.getState()
+      if (!pdfDocument || !query.trim()) {
+        set(emptyResults())
+        return
       }
-    }
 
-    set({
-      matches,
-      currentMatchIndex: matches.length > 0 ? 0 : -1
-    })
+      set({ ...emptyResults(), isSearching: true })
+      const cancelled = () => id !== request || useDocumentStore.getState().pdfDocument !== pdfDocument
+      await new Promise(resolve => setTimeout(resolve, 120))
+      if (cancelled()) return
 
-    console.log(`[SearchStore] ✓ Found ${matches.length} matches for "${query}"`)
-  },
+      const index = indexes.get(pdfDocument) ?? new Map<number, ReturnType<typeof indexPage>>()
+      indexes.set(pdfDocument, index)
+      const pattern = compileQuery(query, caseSensitive, wholeWord)
+      const matches: SearchMatch[] = []
+      const byPage = new Map<number, SearchMatch[]>()
+      let skippedPages = 0
+      let hasText = false
+      let lastUpdate = performance.now()
+      let lastYield = lastUpdate
 
-  nextMatch: () => {
-    const { matches, currentMatchIndex } = get()
-    if (matches.length === 0) return
+      for (let pageNum = 1; pageNum <= pdfDocument.numPages; pageNum++) {
+        if (cancelled()) return
+        let page = index.get(pageNum)
+        if (!page) {
+          try {
+            const content = await getPageText(pageNum)
+            if (cancelled()) return
+            page = indexPage(content)
+            index.set(pageNum, page)
+          } catch {
+            if (cancelled()) return
+            skippedPages++
+          }
+        }
+        if (page) {
+          hasText ||= !!page.text.trim()
+          const onPage = matchPage(page, pattern, pageNum, matches.length)
+          if (onPage.length) {
+            byPage.set(pageNum, onPage)
+            for (const match of onPage) matches.push(match)
+          }
+        }
 
-    const nextIndex = (currentMatchIndex + 1) % matches.length
-    console.log('[SearchStore] Next match:', { from: currentMatchIndex, to: nextIndex, total: matches.length })
-    set({ currentMatchIndex: nextIndex })
-  },
-
-  previousMatch: () => {
-    const { matches, currentMatchIndex } = get()
-    if (matches.length === 0) return
-
-    const prevIndex = currentMatchIndex <= 0 ? matches.length - 1 : currentMatchIndex - 1
-    console.log('[SearchStore] Previous match:', { from: currentMatchIndex, to: prevIndex, total: matches.length })
-    set({ currentMatchIndex: prevIndex })
-  },
-
-  closeSearch: () => {
-    console.log('[SearchStore] Closing search')
-    set({
-      isActive: false,
-      query: '',
-      matches: [],
-      currentMatchIndex: -1,
-    })
-  },
-
-  toggleCaseSensitive: () => {
-    const state = get()
-    const newValue = !state.caseSensitive
-    console.log('[SearchStore] Toggle case sensitive:', newValue)
-    set({ caseSensitive: newValue })
-    // Re-search with new setting
-    if (state.query.trim()) {
-      state.performSearch()
-    }
-  },
-
-  toggleWholeWord: () => {
-    const state = get()
-    const newValue = !state.wholeWord
-    console.log('[SearchStore] Toggle whole word:', newValue)
-    set({ wholeWord: newValue })
-    // Re-search with new setting
-    if (state.query.trim()) {
-      state.performSearch()
-    }
-  },
-}))
+        // Show the first hit immediately, then publish batches without
+        // resetting the reader's position as the match count grows.
+        const now = performance.now()
+        const first = matches.length > 0 && get().currentMatchIndex === -1
+        const done = pageNum === pdfDocument.numPages
+        if (first || done || now - lastUpdate >= 150) {
+          set({
+            matches: matches.slice(),
+            matchesByPage: new Map(byPage),
+            ...(first && { currentMatchIndex: 0, pendingMatch: matches[0] }),
+            isSearching: !done,
+            skippedPages,
+            hasText,
+          })
+          lastUpdate = now
+        }
+        // Scanning an already indexed book is synchronous. Yield to the UI
+        // periodically so typing and closing the search still cancel the scan.
+        if (!done && now - lastYield >= 12) {
+          await new Promise(resolve => setTimeout(resolve, 0))
+          lastYield = performance.now()
+        }
+      }
+    },
+  }
+})

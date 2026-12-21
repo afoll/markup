@@ -1,184 +1,99 @@
 import { create } from 'zustand'
-import * as pdfjsLib from 'pdfjs-dist'
-import type { PDFDocumentProxy } from 'pdfjs-dist'
-import type { TextContent } from 'pdfjs-dist/types/src/display/api'
-import type { DocumentStore, PageDimensions } from '../types'
+import { getDocument, GlobalWorkerOptions, PasswordResponses } from 'pdfjs-dist'
+import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import type { DocumentStore } from '../types'
+import { getText, recognizedPages } from '../lib/textCache'
 
-// Configure PDF.js worker
-// Use local worker file served by Vite
-pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js'
+GlobalWorkerOptions.workerSrc = worker
+const resources = new URL(import.meta.env.DEV ? '/node_modules/pdfjs-dist/' : './', location.href)
+export const exportFontUrl = new URL('standard_fonts/LiberationSans-Regular.ttf', resources).href
+
+// Prepare a replacement off-screen. A corrupt file or cancelled password must
+// leave the existing PDF, reading position and annotations intact.
+export async function readDocument(fileUrl: string, requestPassword: (retry: boolean) => Promise<string | null>) {
+  const result = await window.electronAPI!.readPdfFile(fileUrl)
+  if (!result.success) throw Error(result.error || 'Unable to read this file.')
+  let protectedFile = false
+  let cancelled = false
+  const task = getDocument({
+    data: result.data,
+    cMapUrl: new URL('cmaps/', resources).href,
+    cMapPacked: true,
+    standardFontDataUrl: new URL('standard_fonts/', resources).href,
+    wasmUrl: new URL('wasm/', resources).href,
+    isEvalSupported: false,
+  })
+  task.onPassword = async (respond: (value: string | Error) => void, reason: number) => {
+    protectedFile = true
+    const password = await requestPassword(reason === PasswordResponses.INCORRECT_PASSWORD)
+    cancelled = password === null
+    respond(password ?? new Error('Cancelled'))
+  }
+  try {
+    const pdfDocument = await task.promise
+    const { width, height } = (await pdfDocument.getPage(1)).getViewport({ scale: 1 })
+    const fingerprint = protectedFile ? null : result.fingerprint
+    const recognized = fingerprint
+      ? await recognizedPages(fingerprint).catch(() => new Set<number>())
+      : new Set<number>()
+    return {
+      pdfDocument, fileUrl, fileName: result.fileName || fileUrl, numPages: pdfDocument.numPages,
+      fingerprint, recognized, temporaryText: new Map(),
+      pageTexts: new Map(), pageDimensions: new Map([[1, { width, height }]]),
+    }
+  } catch (err) {
+    await task.destroy()
+    // PDF.js may surface the original PasswordException after a cancelled prompt.
+    if (cancelled) throw new Error('Cancelled', { cause: err })
+    throw err
+  }
+}
 
 export const useDocumentStore = create<DocumentStore>((set, get) => ({
   pdfDocument: null,
+  fingerprint: null,
+  recognized: new Set(),
+  temporaryText: new Map(),
   fileUrl: null,
   fileName: null,
   numPages: 0,
   pageTexts: new Map(),
   pageDimensions: new Map(),
 
-  loadDocument: async (fileUrl: string) => {
-    console.log('[DocumentStore] Loading document:', fileUrl)
-    try {
-      // Security: Enforce HTTPS for remote URLs
-      if (fileUrl.startsWith('http:')) {
-        const error = 'Insecure HTTP URLs are not allowed. Please use HTTPS for security.'
-        console.error('[DocumentStore]', error)
-        alert(error)
-        throw new Error(error)
-      }
-
-      let documentSource: string | Uint8Array = fileUrl
-      let fileName = fileUrl.split('/').pop() || fileUrl.split('\\').pop() || 'document.pdf'
-
-      // For local files in Electron, read via IPC
-      if (window.electronAPI && !fileUrl.startsWith('http') && !fileUrl.startsWith('blob:')) {
-        console.log('[DocumentStore] Reading PDF file via IPC:', fileUrl)
-        const result = await window.electronAPI.readPdfFile(fileUrl)
-
-        if (!result.success) {
-          console.error('[DocumentStore] Failed to read PDF:', result.error)
-          throw new Error(result.error || 'Failed to read PDF file')
-        }
-
-        documentSource = result.data!
-        fileName = result.fileName || fileName
-        console.log('[DocumentStore] PDF file read successfully:', fileName)
-      }
-
-      console.log('[DocumentStore] Initializing PDF.js...')
-      const loadingTask = pdfjsLib.getDocument(documentSource)
-      const pdf = await loadingTask.promise
-      console.log('[DocumentStore] PDF loaded, pages:', pdf.numPages)
-
-      set({
-        pdfDocument: pdf,
-        fileUrl,
-        fileName,
-        numPages: pdf.numPages,
-        pageTexts: new Map(),
-        pageDimensions: new Map(),
-      })
-
-      // Load highlights for this document
-      console.log('[DocumentStore] Loading highlights for document...')
-      const { loadHighlights } = require('./highlightStore').useHighlightStore.getState()
-      loadHighlights(fileUrl).catch((err: Error) => {
-        console.error('[DocumentStore] Failed to load highlights:', err)
-        // Non-critical error, continue
-      })
-
-      // Load bookmarks for this document
-      console.log('[DocumentStore] Loading bookmarks for document...')
-      const { loadBookmarks } = require('./bookmarkStore').useBookmarkStore.getState()
-      loadBookmarks(fileUrl).catch((err: Error) => {
-        console.error('[DocumentStore] Failed to load bookmarks:', err)
-        // Non-critical error, continue
-      })
-
-      console.log('[DocumentStore] ✓ PDF loaded successfully:', fileName, 'Pages:', pdf.numPages)
-    } catch (error) {
-      console.error('Error loading PDF:', error)
-      alert(`Failed to load PDF: ${error instanceof Error ? error.message : 'Unknown error'}`)
-      throw error
-    }
-  },
-
-  closeDocument: async () => {
-    // Prompt to save if there are unsaved bookmarks
-    const { isDirty: bookmarksDirty, saveBookmarks, clearBookmarks } = require('./bookmarkStore').useBookmarkStore.getState()
-    if (bookmarksDirty) {
-      const shouldSave = confirm('You have unsaved bookmarks. Save before closing?')
-      if (shouldSave) {
-        try {
-          await saveBookmarks()
-        } catch (error) {
-          console.error('Failed to save bookmarks:', error)
-          alert('Failed to save bookmarks.')
-        }
-      }
-    }
-
-    // Prompt to save if there are unsaved highlights
-    const { isDirty, saveHighlights, clearHighlights } = require('./highlightStore').useHighlightStore.getState()
-    if (isDirty) {
-      const shouldSave = confirm('You have unsaved highlights. Save before closing?')
-      if (shouldSave) {
-        try {
-          await saveHighlights()
-        } catch (error) {
-          console.error('Failed to save highlights:', error)
-          alert('Failed to save highlights.')
-        }
-      }
-    }
-
-    // Clear state
-    clearBookmarks()
-    clearHighlights()
-
-    // Destroy PDF document
-    const { pdfDocument } = get()
-    if (pdfDocument) {
-      pdfDocument.destroy()
-    }
-
+  closeDocument: () => {
+    void get().pdfDocument?.destroy().catch(console.error)
     set({
-      pdfDocument: null,
-      fileUrl: null,
-      fileName: null,
-      numPages: 0,
-      pageTexts: new Map(),
-      pageDimensions: new Map(),
+      pdfDocument: null, fileUrl: null, fileName: null, numPages: 0,
+      fingerprint: null, recognized: new Set(), temporaryText: new Map(),
+      pageTexts: new Map(), pageDimensions: new Map(),
     })
   },
 
-  getPageText: async (pageNum: number) => {
-    const { pdfDocument, pageTexts } = get()
-
-    if (!pdfDocument) {
-      throw new Error('No document loaded')
+  getPageText: async pageNum => {
+    const { pdfDocument, pageTexts, fingerprint, recognized, temporaryText } = get()
+    if (!pdfDocument) throw Error('No document open')
+    const cached = temporaryText.get(pageNum) ?? pageTexts.get(pageNum)
+    if (cached) return cached
+    const stored = fingerprint && recognized.has(pageNum) ? await getText(fingerprint, pageNum) : null
+    const content = stored ?? await (await pdfDocument.getPage(pageNum)).getTextContent()
+    if (get().pdfDocument === pdfDocument && get().recognized.has(pageNum) === recognized.has(pageNum)) {
+      const texts = new Map(get().pageTexts)
+      if (texts.size >= 20) texts.delete(texts.keys().next().value!)
+      set({ pageTexts: texts.set(pageNum, content) })
     }
-
-    // Check cache first
-    if (pageTexts.has(pageNum)) {
-      return pageTexts.get(pageNum)!
-    }
-
-    // Load and cache
-    const page = await pdfDocument.getPage(pageNum)
-    const textContent = await page.getTextContent()
-
-    const newPageTexts = new Map(pageTexts)
-    newPageTexts.set(pageNum, textContent)
-    set({ pageTexts: newPageTexts })
-
-    return textContent
+    return content
   },
 
-  getPageDimensions: async (pageNum: number) => {
+  getPageDimensions: async pageNum => {
     const { pdfDocument, pageDimensions } = get()
-
-    if (!pdfDocument) {
-      throw new Error('No document loaded')
-    }
-
-    // Check cache first
-    if (pageDimensions.has(pageNum)) {
-      return pageDimensions.get(pageNum)!
-    }
-
-    // Load and cache
+    if (!pdfDocument) throw Error('No document open')
+    const cached = pageDimensions.get(pageNum)
+    if (cached) return cached
     const page = await pdfDocument.getPage(pageNum)
-    const viewport = page.getViewport({ scale: 1 })
-    const dimensions: PageDimensions = {
-      width: viewport.width,
-      height: viewport.height,
+    const { width, height } = page.getViewport({ scale: 1 })
+    if (get().pdfDocument === pdfDocument) {
+      set(state => ({ pageDimensions: new Map(state.pageDimensions).set(pageNum, { width, height }) }))
     }
-
-    const newPageDimensions = new Map(pageDimensions)
-    newPageDimensions.set(pageNum, dimensions)
-    set({ pageDimensions: newPageDimensions })
-
-    return dimensions
+    return { width, height }
   },
 }))

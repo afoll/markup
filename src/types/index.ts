@@ -1,21 +1,9 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
+import type { BookmarkRecord as Bookmark, HighlightRecord as Highlight, HighlightColor, PDFRect } from '../../electron/api'
+export type { Bookmark, Highlight, HighlightColor, PDFRect }
 
 // PDF Types
-export interface PDFDocument {
-  proxy: PDFDocumentProxy | null
-  numPages: number
-  fileName: string | null
-  fileUrl: string | null
-}
-
-export interface PDFRect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
 export interface PageDimensions {
   width: number
   height: number
@@ -25,46 +13,27 @@ export interface PageDimensions {
 export type ZoomMode = 'custom' | 'fit-width' | 'fit-height' | 'fit-page'
 export type ViewMode = 'single' | 'continuous' | 'two-page'
 
-// Highlight Types
-export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink' | 'orange'
-
-export interface Highlight {
-  id: string
-  pageNum: number
-  text: string
-  color: HighlightColor
-  rects: PDFRect[]
-  timestamp: number
-}
-
-// Bookmark Types
-export interface Bookmark {
-  id: string
-  pageNum: number
-  title: string
-  note?: string
-  timestamp: number
-  order: number
-}
-
 // Search Types
 export interface SearchMatch {
   pageNum: number
   matchIndex: number
-  text: string
-  rects: PDFRect[]
+  // Half-open UTF-16 offsets in the PDF.js text layer, excluding <br>s.
+  start: number
+  end: number
 }
 
 // Store Types
 export interface DocumentStore {
   pdfDocument: PDFDocumentProxy | null
+  fingerprint: string | null
+  recognized: Set<number>
+  temporaryText: Map<number, TextContent>
   fileUrl: string | null
   fileName: string | null
   numPages: number
   pageTexts: Map<number, TextContent>
   pageDimensions: Map<number, PageDimensions>
 
-  loadDocument: (fileUrl: string) => Promise<void>
   closeDocument: () => void
   getPageText: (pageNum: number) => Promise<TextContent>
   getPageDimensions: (pageNum: number) => Promise<PageDimensions>
@@ -72,15 +41,17 @@ export interface DocumentStore {
 
 export interface ViewStore {
   currentPage: number
+  position: { page: number, fraction: number }
   zoom: number
   zoomMode: ZoomMode
   viewMode: ViewMode
-  scrollTop: number
+  navigation: { page: number, fraction?: number, rect?: PDFRect }
 
   setPage: (page: number) => void
+  goToPosition: (page: number, fraction: number) => void
+  goToRect: (page: number, rect?: PDFRect) => void
   setZoom: (zoom: number, mode?: ZoomMode) => void
   setViewMode: (mode: ViewMode) => void
-  setScrollPosition: (top: number) => void
   nextPage: () => void
   previousPage: () => void
   firstPage: () => void
@@ -91,6 +62,8 @@ export interface HighlightStore {
   highlights: Map<string, Highlight>
   highlightsByPage: Map<number, string[]>
   currentColor: HighlightColor
+  highlightMode: boolean
+  setHighlightMode: (enabled: boolean) => void
   isDirty: boolean
   selectedHighlightId: string | null
 
@@ -98,9 +71,7 @@ export interface HighlightStore {
   removeHighlight: (id: string) => void
   updateHighlightColor: (id: string, color: HighlightColor) => void
   setCurrentColor: (color: HighlightColor) => void
-  loadHighlights: (fileUrl: string) => Promise<void>
-  saveHighlights: () => Promise<void>
-  clearHighlights: () => void
+  replaceHighlights: (data: Highlight[]) => void
   setSelectedHighlight: (id: string | null) => void
   getHighlightsForPage: (pageNum: number) => Highlight[]
 }
@@ -110,43 +81,38 @@ export interface BookmarkStore {
   bookmarksByPage: Map<number, string[]>
   isDirty: boolean
 
-  addBookmark: (pageNum: number, title: string, note?: string) => void
+  addBookmark: (pageNum: number, title: string, note?: string, fraction?: number) => void
   removeBookmark: (id: string) => void
   updateBookmark: (id: string, updates: Partial<Omit<Bookmark, 'id' | 'timestamp'>>) => void
   reorderBookmarks: (bookmarkIds: string[]) => void
-  loadBookmarks: (fileUrl: string) => Promise<void>
-  saveBookmarks: () => Promise<void>
-  clearBookmarks: () => void
+  replaceBookmarks: (data: Bookmark[]) => void
   getBookmarksForPage: (pageNum: number) => Bookmark[]
 }
 
 export interface SearchStore {
   query: string
   isActive: boolean
+  focusRequest: number
   caseSensitive: boolean
   wholeWord: boolean
   matches: SearchMatch[]
+  matchesByPage: Map<number, SearchMatch[]>
   currentMatchIndex: number
+  pendingMatch: SearchMatch | null
+  selectOnArrival: boolean
+  isSearching: boolean
+  hasText: boolean
+  skippedPages: number
 
+  openSearch: () => void
   setQuery: (query: string) => void
   performSearch: () => Promise<void>
   nextMatch: () => void
   previousMatch: () => void
+  selectMatch: () => void
   closeSearch: () => void
   toggleCaseSensitive: () => void
   toggleWholeWord: () => void
 }
 
 export type SidebarTab = 'thumbnails' | 'bookmarks' | 'highlights'
-
-export interface UIStore {
-  sidebarOpen: boolean
-  sidebarTab: SidebarTab
-  sidebarWidth: number
-  toolbarVisible: boolean
-
-  toggleSidebar: () => void
-  setSidebarTab: (tab: SidebarTab) => void
-  setSidebarWidth: (width: number) => void
-  setToolbarVisible: (visible: boolean) => void
-}

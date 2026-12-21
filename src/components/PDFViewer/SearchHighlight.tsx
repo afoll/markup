@@ -1,107 +1,99 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef } from 'react'
+import type { SearchMatch } from '../../types'
 import { useSearchStore } from '../../stores/searchStore'
-import { useDocumentStore } from '../../stores/documentStore'
-import type { PDFRect } from '../../types'
+import { useViewStore } from '../../stores/viewStore'
+import './searchHighlight.css'
 
 interface SearchHighlightProps {
   pageNumber: number
   scale: number
+  textLayer: HTMLDivElement
 }
 
-function SearchHighlight({ pageNumber, scale }: SearchHighlightProps) {
-  const { matches, currentMatchIndex } = useSearchStore()
-  const { getPageDimensions } = useDocumentStore()
-  const currentMatchRef = useRef<HTMLDivElement>(null)
-  const [pageHeight, setPageHeight] = useState<number>(0)
+const results = new Highlight()
+const active = new Highlight()
+active.priority = 1
+CSS.highlights.set('find-results', results)
+CSS.highlights.set('find-active', active)
 
-  // Filter matches for this page
-  const pageMatches = matches.filter(match => match.pageNum === pageNumber)
+// Walk the mounted page just once. Its text nodes have the same UTF-16
+// offsets as the indexed TextItems, including spaces but excluding <br>s.
+function findRanges(textLayer: HTMLElement, matches: SearchMatch[]) {
+  const ranges = new Map<SearchMatch, Range>()
+  const walker = document.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode() as Text | null
+  let offset = 0
+  for (const match of matches) {
+    while (node && offset + node.length <= match.start) {
+      offset += node.length
+      node = walker.nextNode() as Text | null
+    }
+    if (!node) break
+    const range = new Range()
+    range.setStart(node, match.start - offset)
+    while (node && offset + node.length < match.end) {
+      offset += node.length
+      node = walker.nextNode() as Text | null
+    }
+    if (!node) break
+    range.setEnd(node, match.end - offset)
+    ranges.set(match, range)
+  }
+  return ranges
+}
 
-  // Load page dimensions to get the height for coordinate transformation
-  useEffect(() => {
-    getPageDimensions(pageNumber).then(dimensions => {
-      setPageHeight(dimensions.height)
-    }).catch(err => {
-      console.error('Failed to get page dimensions:', err)
-    })
-  }, [pageNumber, getPageDimensions])
+function SearchHighlight({ pageNumber, scale, textLayer }: SearchHighlightProps) {
+  const matches = useSearchStore(s => s.matchesByPage.get(pageNumber))
+  const current = useSearchStore(s => s.matches[s.currentMatchIndex])
+  const pending = useSearchStore(s => s.pendingMatch)
+  const ranges = useRef(new Map<SearchMatch, Range>())
 
-  // Auto-scroll to current match when it changes
-  useEffect(() => {
-    if (currentMatchRef.current) {
-      currentMatchRef.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'center'
+  useLayoutEffect(() => {
+    if (!matches) return
+    const page = findRanges(textLayer, matches)
+    ranges.current = page
+    for (const range of page.values()) results.add(range)
+    return () => {
+      for (const range of page.values()) results.delete(range)
+      page.clear()
+    }
+  }, [matches, textLayer])
+
+  useLayoutEffect(() => {
+    const range = ranges.current.get(current)
+    if (!range) return
+    active.add(range)
+    return () => { active.delete(range) }
+  }, [current, matches, textLayer])
+
+  useLayoutEffect(() => {
+    // Only consume an explicit jump once. If the page is remounted later
+    // during normal scrolling, repaint the matches without moving the view.
+    if (!pending || pending.pageNum !== pageNumber || useSearchStore.getState().pendingMatch !== pending) return
+    const { selectOnArrival, closeSearch } = useSearchStore.getState()
+    useSearchStore.setState({ pendingMatch: null, selectOnArrival: false })
+    const bounds = textLayer.parentElement?.getBoundingClientRect()
+    const range = ranges.current.get(pending)
+    const rect = range?.getClientRects()[0]
+    if (bounds && rect) {
+      useViewStore.getState().goToRect(pageNumber, {
+        x: (rect.left - bounds.left) / scale,
+        y: (bounds.bottom - rect.bottom) / scale,
+        width: rect.width / scale,
+        height: rect.height / scale,
       })
     }
-  }, [currentMatchIndex])
+    if (selectOnArrival && range) {
+      // Hand the real text range to the reader for keyboard copy, highlight or bookmark.
+      textLayer.closest<HTMLElement>('.pdf-viewer')?.focus({ preventScroll: true })
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range.cloneRange())
+      closeSearch()
+    }
+  }, [pending, pageNumber, textLayer, scale])
 
-  if (pageMatches.length === 0 || pageHeight === 0) {
-    return null
-  }
-
-  return (
-    <div className="absolute inset-0 pointer-events-none">
-      <svg className="w-full h-full">
-        {pageMatches.map((match) => {
-          const isCurrentMatch = match.matchIndex === currentMatchIndex
-
-          return (
-            <g key={match.matchIndex}>
-              {match.rects.map((rect: PDFRect, rectIdx: number) => {
-                // Convert PDF coordinates to viewport coordinates
-                // PDF coordinates: origin at bottom-left, Y increases upward
-                // SVG coordinates: origin at top-left, Y increases downward
-                const x = rect.x * scale
-                const y = (pageHeight - rect.y - rect.height) * scale
-                const width = rect.width * scale
-                const height = rect.height * scale
-
-                return (
-                  <rect
-                    key={`${match.matchIndex}-${rectIdx}`}
-                    x={x}
-                    y={y}
-                    width={width}
-                    height={height}
-                    fill={isCurrentMatch ? '#ff9500' : '#ffeb3b'}
-                    fillOpacity={isCurrentMatch ? 0.5 : 0.3}
-                    className={isCurrentMatch ? 'animate-pulse' : ''}
-                  />
-                )
-              })}
-            </g>
-          )
-        })}
-      </svg>
-
-      {/* Invisible scroll target for current match */}
-      {pageMatches.map((match) => {
-        const isCurrentMatch = match.matchIndex === currentMatchIndex
-        if (!isCurrentMatch || match.rects.length === 0) return null
-
-        const firstRect = match.rects[0]
-        const x = firstRect.x * scale
-        const y = (pageHeight - firstRect.y - firstRect.height) * scale
-
-        return (
-          <div
-            key={`scroll-target-${match.matchIndex}`}
-            ref={currentMatchRef}
-            style={{
-              position: 'absolute',
-              left: `${x}px`,
-              top: `${y}px`,
-              width: '1px',
-              height: '1px',
-              pointerEvents: 'none'
-            }}
-          />
-        )
-      })}
-    </div>
-  )
+  return null
 }
 
 export default SearchHighlight

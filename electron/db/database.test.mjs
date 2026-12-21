@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, toNamespacedPath } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { Library } from './database.ts'
+import { writeMarkdown, writeSearchablePdf } from '../main/exportFile.ts'
+import { makePDF } from '../../tests/long-document.mjs'
+
+const pdf = join('Journal', 'Volume II .. 2026.pdf')
+const original = createHash('sha256').update('original document').digest('hex')
+const replacement = createHash('sha256').update('unrelated document').digest('hex')
+const bookmark = { id: 'a', title: 'Preface', pageNum: 2, order: 1, timestamp: 123 }
+const highlight = {
+  id: 'h', text: 'Café', pageNum: 2, color: 'green', timestamp: 456,
+  rects: [{ x: 1.5, y: 2.5, width: 32, height: 12 }],
+}
+
+function tempDatabase(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'markup-test-'))
+  const database = join(dir, 'markup.db')
+  t.after(() => {
+    unlinkSync(database)
+    rmdirSync(dir)
+  })
+  return database
+}
+
+test('reads the original SQLite schema and saves edits across restarts', t => {
+  const database = tempDatabase(t)
+  // Simulate an existing database written by the original better-sqlite3 app.
+  const old = new DatabaseSync(database)
+  old.exec(`
+    CREATE TABLE files (id INTEGER PRIMARY KEY AUTOINCREMENT, file_url TEXT UNIQUE NOT NULL,
+      file_name TEXT NOT NULL, last_opened INTEGER NOT NULL, last_page INTEGER DEFAULT 1,
+      last_zoom REAL DEFAULT 100.0);
+    CREATE TABLE bookmarks (id TEXT PRIMARY KEY, file_id INTEGER NOT NULL, page_num INTEGER NOT NULL,
+      title TEXT NOT NULL, note TEXT, order_index INTEGER NOT NULL, timestamp INTEGER NOT NULL,
+      FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE);
+  `)
+  old.prepare('INSERT INTO files (file_url, file_name, last_opened) VALUES (?, ?, 1)')
+    .run(pdf, 'Volume II .. 2026.pdf')
+  old.exec("INSERT INTO bookmarks VALUES ('a', 1, 2, 'Preface', NULL, 1, 123)")
+  old.close()
+
+  const library = new Library(database)
+  const second = { ...bookmark, id: 'b', note: 'Note\nDraft', order: 0, fraction: 0.35 }
+  try {
+    library.identify(pdf, original)
+    assert.deepEqual(library.loadBookmarks(pdf), [bookmark])
+    assert.deepEqual(library.getSavedPosition(pdf), { page: 1, fraction: 0 })
+    library.saveBookmarks(pdf, [bookmark, second])
+    library.saveHighlights(pdf, [highlight])
+    library.savePage(pdf, 38, 0.58)
+    library.savePreferences({ sidebarOpen: true, color: 'blue' })
+    library.savePreferences({ sidebarOpen: false })
+  } finally {
+    library.close()
+  }
+
+  const reopened = new Library(database)
+  try {
+    assert.deepEqual(reopened.getPreferences(), { sidebarOpen: false, color: 'blue' })
+    assert.equal(reopened.getRecentFiles()[0].page, 38)
+    reopened.clearRecentFiles()
+    assert.deepEqual(reopened.getRecentFiles(), [])
+    assert.deepEqual(reopened.getSavedPosition(pdf), { page: 38, fraction: 0.58 })
+    assert.deepEqual(reopened.loadHighlights(pdf), [highlight])
+    assert.deepEqual(reopened.loadBookmarks(pdf), [second, bookmark])
+  } finally {
+    reopened.close()
+  }
+})
+
+test('failed annotation writes roll back without changing either document', t => {
+  const library = new Library(':memory:')
+  t.after(() => library.close())
+  library.saveHighlights(pdf, [highlight])
+  library.saveBookmarks(pdf, [bookmark])
+  const other = { ...highlight, id: 'other' }
+  library.saveHighlights('second.pdf', [other])
+
+  assert.throws(() => library.saveHighlights(pdf, [other]))
+  assert.throws(() => library.saveHighlights(pdf, [{ ...highlight, rects: [null] }]), /Invalid highlight/)
+  assert.throws(() => library.saveBookmarks(pdf, [bookmark, bookmark]))
+  assert.throws(() => library.saveBookmarks(pdf, [{ ...bookmark, fraction: -0.1 }]))
+  assert.throws(() => library.savePage(pdf, 2, NaN))
+  assert.deepEqual(library.loadHighlights(pdf), [highlight])
+  assert.deepEqual(library.loadBookmarks(pdf), [bookmark])
+  assert.deepEqual(library.loadHighlights('second.pdf'), [other])
+  assert.deepEqual(library.loadBookmarks('second.pdf'), [])
+  library.saveHighlights(pdf, [])
+  assert.deepEqual(library.loadHighlights(pdf), [])
+  assert.deepEqual(library.loadHighlights('second.pdf'), [other])
+})
+
+test('history includes at most eight recent files and excludes failed opens', t => {
+  const library = new Library(':memory:')
+  t.after(() => library.close())
+  assert.deepEqual(library.getSavedPosition('unknown.pdf'), { page: 1, fraction: 0 })
+  assert.throws(() => library.savePage(pdf, 0))
+  assert.deepEqual(library.getRecentFiles(), [])
+  for (let i = 1; i <= 12; i++) library.savePage(`${i}.pdf`, i)
+  assert.deepEqual(library.getRecentFiles().map(file => file.page), [12, 11, 10, 9, 8, 7, 6, 5])
+})
+
+test('Windows picker and command-line paths share the original library entry',
+  { skip: process.platform !== 'win32' }, t => {
+    const library = new Library(':memory:')
+    t.after(() => library.close())
+    library.saveBookmarks('c:/Docs/Paper.pdf', [bookmark])
+    library.savePage('C:\\Docs\\Paper.pdf', 12)
+    assert.deepEqual(library.loadBookmarks('C:\\Docs\\Paper.pdf'), [bookmark])
+    assert.equal(library.getSavedPosition('c:/Docs/Paper.pdf').page, 12)
+  })
+
+test('replacement at the same path leaves the old document recoverable after restart', t => {
+  const database = tempDatabase(t)
+  const library = new Library(database)
+  try {
+    library.identify(pdf, original)
+    library.saveBookmarks(pdf, [bookmark])
+    library.saveHighlights(pdf, [highlight])
+    library.savePage(pdf, 14, 0.5)
+    library.identify(pdf, replacement)
+    assert.deepEqual(library.loadBookmarks(pdf), [])
+    assert.deepEqual(library.loadHighlights(pdf), [])
+    assert.deepEqual(library.getSavedPosition(pdf), { page: 1, fraction: 0 })
+    assert.deepEqual(library.getRecentFiles(), [])
+    library.savePage(pdf, 6)
+  } finally {
+    library.close()
+  }
+
+  const reopened = new Library(database)
+  try {
+    reopened.identify('renamed.pdf', original)
+    assert.deepEqual(reopened.loadBookmarks('renamed.pdf'), [bookmark])
+    assert.deepEqual(reopened.loadHighlights('renamed.pdf'), [highlight])
+    assert.deepEqual(reopened.getSavedPosition('renamed.pdf'), { page: 14, fraction: 0.5 })
+    reopened.savePage('renamed.pdf', 15)
+    reopened.identify('copy.pdf', original)
+    assert.deepEqual(reopened.getSavedPosition('copy.pdf'), { page: 15, fraction: 0 })
+    assert.deepEqual(reopened.getRecentFiles().map(r => r.path), ['copy.pdf', pdf])
+    assert.deepEqual(reopened.getSavedPosition(pdf), { page: 6, fraction: 0 })
+  } finally {
+    reopened.close()
+  }
+})
+
+test('identical legacy copies share both sets of annotations', t => {
+  const library = new Library(':memory:')
+  t.after(() => library.close())
+  library.saveBookmarks(pdf, [{ ...bookmark, order: 0 }])
+  library.saveBookmarks('copy.pdf', [{ ...bookmark, id: 'b', order: 0 }])
+  library.saveHighlights('copy.pdf', [highlight])
+  library.identify(pdf, original)
+  library.identify('copy.pdf', original)
+  library.identify(pdf, original)
+  assert.deepEqual(library.loadBookmarks(pdf).map(b => [b.id, b.order]), [['a', 0], ['b', 1]])
+  assert.deepEqual(library.loadHighlights(pdf), [highlight])
+})
+
+test('invalid stored rectangles roll back a path change', t => {
+  const database = tempDatabase(t)
+  const library = new Library(database)
+  try {
+    library.identify(pdf, original)
+    library.saveHighlights(pdf, [highlight])
+    library.identify('other.pdf', replacement)
+    library.saveBookmarks('other.pdf', [bookmark])
+    const other = new DatabaseSync(database)
+    other.exec("UPDATE highlights SET rects = '[null]'")
+    other.close()
+    assert.throws(() => library.identify('other.pdf', original), /Invalid highlight/)
+    assert.deepEqual(library.loadBookmarks('other.pdf'), [bookmark])
+    assert.throws(() => library.loadHighlights(pdf), /Invalid highlight/)
+  } finally {
+    library.close()
+  }
+})
+
+test('Markdown export replaces an approved .md without modifying other files', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'markup-export-'))
+  const source = join(dir, 'notes.pdf')
+  const output = join(dir, 'notes.md')
+  writeFileSync(source, 'original')
+  t.after(() => {
+    unlinkSync(source)
+    unlinkSync(output)
+    rmdirSync(dir)
+  })
+  await writeMarkdown(output, 'First')
+  await writeMarkdown(output, '# Café')
+  assert.equal(readFileSync(output, 'utf8'), '# Café')
+  await assert.rejects(writeMarkdown(source, 'replacement'), /ending in .md/)
+  assert.equal(readFileSync(source, 'utf8'), 'original')
+})
+
+test('searchable PDF export writes a separate copy and rejects invalid output before replacing a file', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'markup-export-'))
+  const source = join(dir, 'original.pdf')
+  const output = join(dir, 'searchable.PDF')
+  const originalBytes = makePDF(1)
+  const searchable = makePDF(2)
+  writeFileSync(source, originalBytes)
+  t.after(() => {
+    unlinkSync(source)
+    unlinkSync(output)
+    rmdirSync(dir)
+  })
+  // A view received over IPC may cover only part of its backing buffer.
+  const padded = new Uint8Array(searchable.length + 12)
+  padded.set(searchable, 4)
+  await writeSearchablePdf(source, output, padded.subarray(4, -8))
+  assert.deepEqual(readFileSync(output), searchable)
+  await assert.rejects(writeSearchablePdf(source, output, searchable.subarray(0, -10)), /incomplete/)
+  await assert.rejects(writeSearchablePdf(source, output, 'text'), /Invalid PDF/)
+  await assert.rejects(writeSearchablePdf(source, output + '.txt', searchable), /ending in .pdf/)
+  await assert.rejects(writeSearchablePdf(source, 'relative.pdf', searchable), /ending in .pdf/)
+  assert.deepEqual(readFileSync(output), searchable)
+  await writeSearchablePdf(source, output, originalBytes)
+  assert.deepEqual(readFileSync(output), originalBytes)
+  assert.deepEqual(readFileSync(source), originalBytes)
+})
+
+test('searchable PDF export cannot overwrite the original by name or through a path alias', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'markup-export-'))
+  const source = join(dir, 'original.pdf')
+  const alias = process.platform === 'win32' ? toNamespacedPath(source) : join(dir, 'alias.pdf')
+  const originalBytes = makePDF(1)
+  writeFileSync(source, originalBytes)
+  t.after(() => {
+    if (process.platform !== 'win32') unlinkSync(alias)
+    unlinkSync(source)
+    rmdirSync(dir)
+  })
+  if (process.platform !== 'win32') symlinkSync(source, alias)
+  for (const openedPath of [source, alias]) {
+    await assert.rejects(writeSearchablePdf(openedPath, source, makePDF(2)), /keep the original PDF unchanged/)
+  }
+  assert.deepEqual(readFileSync(source), originalBytes)
+})

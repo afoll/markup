@@ -1,226 +1,208 @@
+import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import {
+  Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File,
+  FolderOpen, GalleryVertical, Highlighter, Keyboard, Minus, PanelLeft, PanelTop,
+  Plus, Search, X, FileDown, ScanText, Undo2, Redo2, FileSearch,
+} from 'lucide-react'
 import { useDocumentStore } from '../../stores/documentStore'
 import { useViewStore } from '../../stores/viewStore'
-import { useUIStore } from '../../stores/uiStore'
-import { useHighlightStore } from '../../stores/highlightStore'
+import { newBookmark, useUIStore } from '../../stores/uiStore'
+import { useHighlightStore, colors } from '../../stores/highlightStore'
 import { useBookmarkStore } from '../../stores/bookmarkStore'
-import AddBookmarkButton from './AddBookmarkButton'
+import { useSearchStore } from '../../stores/searchStore'
+import { chooseDocument, closeDocument, exportNotes } from '../../lib/documentActions'
+import { useHistory, changeHistory } from '../../lib/history'
+import { showPdfExport, showRecognition, useRecognition } from '../../lib/recognition'
+import { modifier } from '../../hooks/useKeyboardShortcuts'
+import { highlightSelection } from '../../hooks/useTextSelection'
+import { Swatches } from '../FloatingColorPicker/FloatingColorPicker'
 
-function Toolbar() {
-  const { fileName, numPages } = useDocumentStore()
-  const { currentPage, zoom, setZoom, zoomMode, setPage } = useViewStore()
-  const { toggleSidebar } = useUIStore()
-  const { isDirty: highlightsDirty } = useHighlightStore()
-  const { isDirty: bookmarksDirty } = useBookmarkStore()
-
-  const isDirty = highlightsDirty || bookmarksDirty
-
-  const handleOpenFile = async () => {
-    if (!window.electronAPI) return
-    const filePath = await window.electronAPI.openFileDialog()
-    if (filePath) {
-      await useDocumentStore.getState().loadDocument(filePath)
-      setPage(1)
-    }
-  }
-
-  const handleZoomChange = (newZoom: number) => {
-    setZoom(newZoom, 'custom')
-  }
-
-  const handlePageJump = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const formData = new FormData(e.currentTarget)
-    const pageNum = parseInt(formData.get('page') as string, 10)
-    if (!isNaN(pageNum)) {
-      setPage(pageNum)
-    }
-  }
-
+function Tool({ label, shortcut, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
+  label: string, shortcut?: string, children: ReactNode
+}) {
   return (
-    <div className="flex items-center justify-between h-12 px-4 bg-white border-b border-gray-200 shadow-toolbar">
-      {/* Left: File controls */}
-      <div className="flex items-center gap-2">
-        <button
-          onClick={toggleSidebar}
-          className="icon-button"
-          title="Toggle Sidebar (Ctrl+\)"
-          aria-label="Toggle sidebar"
-          aria-expanded={fileName ? undefined : false}
-        >
-          <svg
-            className="w-5 h-5"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M4 6h16M4 12h16M4 18h16"
-            />
-          </svg>
+    <button aria-label={label} title={shortcut ? `${label} (${modifier}+${shortcut})` : label}
+      className="tool" {...props}>{children}</button>
+  )
+}
+
+function Jump() {
+  const currentPage = useViewStore(s => s.currentPage)
+  const numPages = useDocumentStore(s => s.numPages)
+  return (
+    <form className="flex items-center gap-2 text-[13px] tabular-nums" onSubmit={event => {
+      event.preventDefault()
+      const input = event.currentTarget.querySelector('input')!
+      const page = Number(input.value)
+      if (Number.isInteger(page) && page > 0 && page <= numPages) useViewStore.getState().setPage(page)
+      input.blur()
+    }}>
+      <input key={currentPage} defaultValue={currentPage} inputMode="numeric" aria-label="Page number"
+        className="bg-gray-100 py-1 rounded-md w-12 text-center font-medium"
+        onFocus={e => e.target.select()} onBlur={e => { e.target.value = String(currentPage) }}
+        onKeyDown={e => {
+          if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur() }
+        }} />
+      <span className="text-gray-500 mr-1">/ {numPages}</span>
+    </form>
+  )
+}
+
+const modes = [
+  ['continuous', 'Continuous', GalleryVertical],
+  ['single', 'Single page', File],
+  ['two-page', 'Two pages', BookOpen],
+] as const
+
+const fit = [['fit-width', 'Fit width'], ['fit-page', 'Fit page'], ['fit-height', 'Fit height']] as const
+
+function ZoomMenu({ close }: { close: () => void }) {
+  const { zoom, zoomMode, setZoom } = useViewStore()
+  return (
+    <div className="popover top-full mt-2 left-1/2 -translate-x-1/2 w-44">
+      {fit.map(([id, label], i) => (
+        <button className="menu-item" key={id} aria-pressed={zoomMode === id}
+          onClick={() => { setZoom(100, id); close() }}>
+          {label}<span className="ml-auto text-xs opacity-70">{modifier}+{i + 1}</span>
         </button>
-
-        <button
-          onClick={handleOpenFile}
-          className="toolbar-button"
-          aria-label="Open PDF file"
-        >
-          Open PDF
-        </button>
-
-        {fileName && <AddBookmarkButton />}
-
-        {fileName && (
-          <span className="ml-4 text-sm font-medium text-gray-700 flex items-center gap-1">
-            {fileName}
-            {isDirty && (
-              <span
-                className="text-orange-500"
-                title="Unsaved changes (Ctrl+S to save)"
-              >
-                ●
-              </span>
-            )}
-          </span>
-        )}
+      ))}
+      <hr />
+      <div className="grid grid-cols-2">
+        {[50, 75, 100, 125, 150, 200].map(n => (
+          <button className="menu-item justify-center" key={n} aria-pressed={zoomMode === 'custom' && zoom === n}
+            onClick={() => { setZoom(n); close() }}>{n}%</button>
+        ))}
       </div>
-
-      {/* Center: Page navigation */}
-      {numPages > 0 && (
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => useViewStore.getState().previousPage()}
-            disabled={currentPage <= 1}
-            className="icon-button disabled:opacity-30 disabled:cursor-not-allowed"
-            title="Previous Page (←)"
-            aria-label="Previous page"
-          >
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M15 19l-7-7 7-7"
-              />
-            </svg>
-          </button>
-
-          <form onSubmit={handlePageJump} className="flex items-center gap-1">
-            <input
-              type="number"
-              name="page"
-              min={1}
-              max={numPages}
-              defaultValue={currentPage}
-              key={currentPage}
-              className="w-16 px-2 py-1 text-sm text-center border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <span className="text-sm text-gray-600">/ {numPages}</span>
-          </form>
-
-          <button
-            onClick={() => useViewStore.getState().nextPage()}
-            disabled={currentPage >= numPages}
-            className="icon-button disabled:opacity-30 disabled:cursor-not-allowed"
-            title="Next Page (→)"
-            aria-label="Next page"
-          >
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M9 5l7 7-7 7"
-              />
-            </svg>
-          </button>
-        </div>
-      )}
-
-      {/* Right: Zoom controls */}
-      {numPages > 0 && (
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => handleZoomChange(zoom - 10)}
-            disabled={zoom <= 50}
-            className="icon-button disabled:opacity-30 disabled:cursor-not-allowed"
-            title="Zoom Out (Ctrl+-)"
-          >
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM13 10H7"
-              />
-            </svg>
-          </button>
-
-          <select
-            value={zoomMode === 'custom' ? zoom : zoomMode}
-            onChange={(e) => {
-              const value = e.target.value
-              if (value === 'fit-width' || value === 'fit-height' || value === 'fit-page') {
-                setZoom(100, value)
-              } else {
-                handleZoomChange(parseInt(value, 10))
-              }
-            }}
-            className="px-3 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="fit-width">Fit Width</option>
-            <option value="fit-height">Fit Height</option>
-            <option value="fit-page">Fit Page</option>
-            <option value="50">50%</option>
-            <option value="75">75%</option>
-            <option value="100">100%</option>
-            <option value="125">125%</option>
-            <option value="150">150%</option>
-            <option value="200">200%</option>
-          </select>
-
-          <button
-            onClick={() => handleZoomChange(zoom + 10)}
-            disabled={zoom >= 300}
-            className="icon-button disabled:opacity-30 disabled:cursor-not-allowed"
-            title="Zoom In (Ctrl++)"
-          >
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7"
-              />
-            </svg>
-          </button>
-        </div>
-      )}
+      <hr />
+      <form className="flex items-center gap-2 px-1 pb-1" onSubmit={e => {
+        e.preventDefault()
+        setZoom(Number(new FormData(e.currentTarget).get('amount')))
+        close()
+      }}>
+        <input className="field !py-1" type="number" name="amount" aria-label="Custom zoom percentage"
+          min={25} max={500} required defaultValue={Math.round(zoom)} onFocus={e => e.target.select()} />
+        % <Tool label="Apply zoom"><Check /></Tool>
+      </form>
     </div>
   )
 }
 
-export default Toolbar
+export default function Toolbar() {
+  const fileName = useDocumentStore(s => s.fileName)
+  const numPages = useDocumentStore(s => s.numPages)
+  const fileUrl = useDocumentStore(s => s.fileUrl)
+  const currentPage = useViewStore(s => s.currentPage)
+  const zoom = useViewStore(s => s.zoom)
+  const viewMode = useViewStore(s => s.viewMode)
+  const { nextPage, previousPage, setZoom, setViewMode } = useViewStore.getState()
+  const { canUndo, canRedo } = useHistory()
+  const recognizing = useRecognition(s => !!s.task)
+  const { toggleSidebar, sidebarOpen, toolbarVisible, saveError } = useUIStore()
+  const { currentColor, setCurrentColor, highlightMode, setHighlightMode, isDirty } = useHighlightStore()
+  const bookmarkDirty = useBookmarkStore(s => s.isDirty)
+  const marked = useBookmarkStore(s => !!s.bookmarksByPage.get(currentPage)?.length)
+  const isActive = useSearchStore(s => s.isActive)
+  const openSearch = useSearchStore(s => s.openSearch)
+  const [menu, setMenu] = useState<string | null>(null)
+  const [peek, setPeek] = useState(false)
+  const toggle = (id: string) => setMenu(menu === id ? null : id)
+  const close = () => setMenu(null)
+  const spread = viewMode === 'two-page' ? 2 : 1
+  const Layout = modes.find(([id]) => id === viewMode)![2]
+
+  useEffect(() => {
+    if (!menu) return
+    const pointer = (e: PointerEvent) => {
+      if (!(e.target as Element).closest('[data-popover="' + menu + '"]')) close()
+    }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); close() }
+    }
+    document.addEventListener('pointerdown', pointer)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', pointer)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [menu])
+
+  if (!toolbarVisible && !peek) return (
+    <>
+      <div className="absolute top-0 inset-x-0 h-2 z-30" onMouseEnter={() => setPeek(true)} />
+      <button className="tool absolute right-5 top-3 z-30 bg-white shadow-soft opacity-60 hover:opacity-100"
+        aria-label="Show toolbar" title={`Show toolbar (${modifier}+T)`}
+        onClick={() => useUIStore.setState({ toolbarVisible: true })}><PanelTop /></button>
+    </>
+  )
+
+  return (
+    <header onMouseLeave={() => { if (!menu) setPeek(false) }}
+      className={`${toolbarVisible ? 'relative' : 'absolute inset-x-0 top-0 animate-fade-in'} z-[45] bg-white h-[54px] flex shrink-0 items-center px-3 gap-1 border-b border-black/10 shadow-toolbar`}>
+      <Tool label="Toggle sidebar" aria-expanded={sidebarOpen} shortcut={'\\'} onClick={toggleSidebar}><PanelLeft /></Tool>
+      <Tool label="Open PDF" shortcut="O" onClick={chooseDocument}><FolderOpen /></Tool>
+      <span className="truncate px-2 font-medium text-[13px] flex-1 min-w-0" title={fileUrl || ''}>{fileName}</span>
+      {(isDirty || bookmarkDirty) && <span className="text-xs text-gray-500" role="status">{saveError ? 'Unsaved' : 'Saving…'}</span>}
+      <div className="flex items-center gap-1">
+        <Tool label="Previous page" disabled={currentPage <= spread} onClick={previousPage}><ChevronLeft /></Tool>
+        <Jump />
+        <Tool label="Next page" onClick={nextPage} disabled={Math.ceil(currentPage / spread) >= Math.ceil(numPages / spread)}><ChevronRight /></Tool>
+      </div>
+      <i className="divider" />
+      <Tool label="Zoom out" shortcut="−" disabled={zoom <= 25} onClick={() => setZoom(zoom - 10)}><Minus /></Tool>
+      <div className="relative" data-popover="zoom">
+        <Tool label="Zoom" className="tool !w-[76px] gap-1 text-[13px] tabular-nums" aria-expanded={menu === 'zoom'} onClick={() => toggle('zoom')}>
+          {Math.round(zoom)}% <ChevronDown className="!w-3" />
+        </Tool>
+        {menu === 'zoom' && <ZoomMenu close={close} />}
+      </div>
+      <Tool label="Zoom in" shortcut="+" disabled={zoom >= 500} onClick={() => setZoom(zoom + 10)}><Plus /></Tool>
+      <div className="relative" data-popover="layout">
+        <Tool label="Page layout" aria-expanded={menu === 'layout'} onClick={() => toggle('layout')}><Layout /></Tool>
+        {menu === 'layout' && <div className="popover top-full mt-2 right-0 w-44">
+          {modes.map(([id, label, Icon]) => (
+            <button key={id} className="menu-item" aria-pressed={id === viewMode}
+              onClick={() => { setViewMode(id); close() }}><Icon />{label}</button>
+          ))}
+        </div>}
+      </div>
+      <div className="flex-1 max-w-[15vw] min-w-0" />
+      <i className="divider" />
+      <div className="flex items-center relative" data-popover="colors">
+        <Tool label="Highlight mode" shortcut="H" aria-pressed={highlightMode}
+          onMouseDown={e => e.preventDefault()} onClick={() => { if (!highlightSelection()) setHighlightMode(!highlightMode); close() }}>
+          <Highlighter /><span className="absolute bottom-0.5 h-[3px] w-5 rounded" style={{ backgroundColor: colors[currentColor] }} />
+        </Tool>
+        <Tool label="Highlight color" className="tool !w-5" aria-expanded={menu === 'colors'}
+          onMouseDown={e => e.preventDefault()} onClick={() => toggle('colors')}><ChevronDown className="!w-3" /></Tool>
+        {menu === 'colors' && (
+          <div className="popover top-full mt-2 right-0">
+            <Swatches selectedColor={currentColor} onColorSelect={color => { setCurrentColor(color); highlightSelection(); close() }} />
+          </div>
+        )}
+      </div>
+      <Tool label="Add bookmark" shortcut="B" onClick={newBookmark} onMouseDown={e => e.preventDefault()}>
+        <Bookmark className={marked ? 'fill-blue-600 text-blue-600' : ''} />
+      </Tool>
+      <Tool label="Find in document" shortcut="F" aria-pressed={isActive} onClick={openSearch}><Search /></Tool>
+      <div className="relative" data-popover="more">
+        <Tool label="More options" aria-expanded={menu === 'more'} onClick={() => toggle('more')}><Ellipsis /></Tool>
+        {menu === 'more' && <div className="popover top-full mt-2 right-0 w-60" onClick={close}>
+          <button className="menu-item" onClick={exportNotes}><FileDown />Export notes…<kbd className="ml-auto">{modifier}+E</kbd></button>
+          <button className="menu-item" disabled={recognizing} onClick={showRecognition}><ScanText />Recognize text…</button>
+          <button className="menu-item" disabled={recognizing} onClick={showPdfExport}><FileSearch />Save searchable PDF…</button>
+          <hr />
+          <button className="menu-item" disabled={!canUndo} onClick={() => changeHistory(false)}><Undo2 />Undo<kbd className="ml-auto">{modifier}+Z</kbd></button>
+          <button className="menu-item" disabled={!canRedo} onClick={() => changeHistory(true)}><Redo2 />Redo<kbd className="ml-auto">{modifier}+Shift+Z</kbd></button>
+          <hr />
+          <button className="menu-item" onClick={() => {
+            setPeek(false)
+            useUIStore.setState({ toolbarVisible: !toolbarVisible })
+          }}><PanelTop />{toolbarVisible ? 'Auto-hide toolbar' : 'Keep toolbar visible'}</button>
+          <button className="menu-item" onClick={() => useUIStore.setState({ shortcuts: true })}><Keyboard />Keyboard shortcuts</button>
+          <hr />
+          <button className="menu-item" onClick={closeDocument}><X />Close PDF</button>
+        </div>}
+      </div>
+    </header>
+  )
+}

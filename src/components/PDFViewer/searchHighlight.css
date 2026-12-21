@@ -1,0 +1,7 @@
+.textLayer ::highlight(find-results) {
+  background-color: rgb(253 224 71 / 52%);
+}
+
+.textLayer ::highlight(find-active) {
+  background-color: rgb(251 146 60 / 78%);
+}

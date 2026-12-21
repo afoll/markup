@@ -1,0 +1,33 @@
+name: Bug report
+description: Report a reproducible problem with reading, annotating or exporting a PDF.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Use invented text in examples. Keep private documents, passwords, notes, file paths and database files out of this report.
+        For a possible security issue, follow [SECURITY.md](https://github.com/afoll/markup/blob/main/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: Markup version, operating system and installation method
+      placeholder: Windows 11 x64, Markup 1.2.0, ZIP
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the page layout, zoom and whether the document has native text or scans.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What did you expect and what happened?
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Optional public example
+      description: A minimal synthetic example or instructions for generating one are ideal. Only share material you can redistribute.
