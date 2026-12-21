@@ -1,165 +1,77 @@
 import { useEffect } from 'react'
 import { useViewStore } from '../stores/viewStore'
-import { useUIStore } from '../stores/uiStore'
+import { newBookmark, useUIStore } from '../stores/uiStore'
 import { useSearchStore } from '../stores/searchStore'
+import { useHighlightStore } from '../stores/highlightStore'
+import { useDocumentStore } from '../stores/documentStore'
+import { chooseDocument, closeDocument, exportNotes } from '../lib/documentActions'
+import { changeHistory } from '../lib/history'
+import { saveAnnotations } from '../lib/persistence'
+import { highlightSelection } from './useTextSelection'
+
+export const modifier = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
+
+function onKey(event: KeyboardEvent) {
+  const ui = useUIStore.getState()
+  if (event.defaultPrevented || event.isComposing || ui.loading || ui.editor || ui.shortcuts || ui.recognitionDialog) return
+  const key = event.key.toLowerCase()
+  const mod = event.ctrlKey || event.metaKey
+  const view = useViewStore.getState()
+  const search = useSearchStore.getState()
+  const marks = useHighlightStore.getState()
+  const input = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement
+  const action = (run: () => unknown) => {
+    event.preventDefault()
+    if (ui.menu) useUIStore.setState({ menu: null })
+    run()
+  }
+  if (mod && key === 'o') return action(chooseDocument)
+  if (!input && key === '?') return action(() => useUIStore.setState({ shortcuts: true }))
+  if (!useDocumentStore.getState().pdfDocument) return
+  if (mod && !event.altKey) {
+    switch (key) {
+      case 'w': return action(closeDocument)
+      case 'e': return action(exportNotes)
+      case 'z': if (!input) return action(() => changeHistory(event.shiftKey)); return
+      case 'y': if (!input) return action(() => changeHistory(true)); return
+      case 'f': return action(search.openSearch)
+      case 's': return action(saveAnnotations)
+      case 'h': return action(() => {
+        if (event.shiftKey) ui.setSidebarTab('highlights')
+        else if (!highlightSelection()) marks.setHighlightMode(!marks.highlightMode)
+      })
+      case 'b': return action(event.shiftKey ? () => ui.setSidebarTab('bookmarks') : newBookmark)
+      case '\\': return action(ui.toggleSidebar)
+      case '+': case '=': return action(() => view.setZoom(view.zoom + 10))
+      case '-': return action(() => view.setZoom(view.zoom - 10))
+      case '0': return action(() => view.setZoom(100))
+      case '1': return action(() => view.setZoom(100, 'fit-width'))
+      case '2': return action(() => view.setZoom(100, 'fit-page'))
+      case '3': return action(() => view.setZoom(100, 'fit-height'))
+      case 't': return action(() => useUIStore.setState({ toolbarVisible: !ui.toolbarVisible }))
+    }
+  }
+  if (key === 'escape') {
+    if (ui.menu) return action(() => useUIStore.setState({ menu: null }))
+    if (ui.error) return action(() => useUIStore.setState({ error: null }))
+    if (!window.getSelection()?.isCollapsed) return action(() => window.getSelection()?.removeAllRanges())
+    if (search.isActive) return action(search.closeSearch)
+    if (marks.highlightMode) return action(() => marks.setHighlightMode(false))
+    if (ui.sidebarOpen) return action(ui.toggleSidebar)
+    if (!ui.toolbarVisible) return action(() => useUIStore.setState({ toolbarVisible: true }))
+  }
+  if (input || mod || event.altKey || event.shiftKey) return
+  switch (key) {
+    case 'arrowright': case 'pagedown': return action(view.nextPage)
+    case 'arrowleft': case 'pageup': return action(view.previousPage)
+    case 'home': return action(view.firstPage)
+    case 'end': return action(view.lastPage)
+  }
+}
 
 export function useKeyboardShortcuts() {
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const { setZoom, nextPage, previousPage, firstPage, lastPage, zoom } = useViewStore.getState()
-      const { toggleSidebar } = useUIStore.getState()
-      const { isActive: searchActive, closeSearch } = useSearchStore.getState()
-      const { saveHighlights, isDirty } = require('../stores/highlightStore').useHighlightStore.getState()
-
-      // Ctrl/Cmd modifier
-      const modifier = e.ctrlKey || e.metaKey
-
-      // Open file (Ctrl+O)
-      if (modifier && e.key === 'o') {
-        console.log('[Shortcuts] Ctrl+O pressed - opening file dialog')
-        e.preventDefault()
-        window.electronAPI?.openFileDialog().then((filePath) => {
-          if (filePath) {
-            console.log('[Shortcuts] File selected:', filePath)
-            const { loadDocument } = require('../stores/documentStore').useDocumentStore.getState()
-            loadDocument(filePath)
-          } else {
-            console.log('[Shortcuts] No file selected')
-          }
-        })
-        return
-      }
-
-      // Find (Ctrl+F)
-      if (modifier && e.key === 'f') {
-        e.preventDefault()
-        useSearchStore.setState({ isActive: true })
-        return
-      }
-
-      // Save highlights and bookmarks (Ctrl+S / Cmd+S)
-      if (modifier && e.key === 's') {
-        console.log('[Shortcuts] Ctrl+S pressed - saving...')
-        e.preventDefault()
-        const { saveBookmarks, isDirty: bookmarksDirty } = require('../stores/bookmarkStore').useBookmarkStore.getState()
-
-        console.log('[Shortcuts] Dirty state - highlights:', isDirty, 'bookmarks:', bookmarksDirty)
-
-        Promise.all([
-          isDirty ? saveHighlights() : Promise.resolve(),
-          bookmarksDirty ? saveBookmarks() : Promise.resolve()
-        ]).then(() => {
-          console.log('[Shortcuts] ✓ Save completed successfully')
-        }).catch((err: Error) => {
-          console.error('[Shortcuts] ✗ Failed to save:', err)
-          alert('Failed to save: ' + err.message)
-        })
-        return
-      }
-
-      // Add bookmark (Ctrl+B / Cmd+B)
-      if (modifier && e.key === 'b') {
-        console.log('[Shortcuts] Ctrl+B pressed')
-        e.preventDefault()
-        const { currentPage } = useViewStore.getState()
-        const { addBookmark } = require('../stores/bookmarkStore').useBookmarkStore.getState()
-        const { fileName } = require('../stores/documentStore').useDocumentStore.getState()
-
-        if (fileName) {
-          console.log('[Shortcuts] Adding bookmark for page', currentPage)
-          addBookmark(currentPage, `Page ${currentPage}`, '')
-          // Open sidebar to bookmarks tab
-          require('../stores/uiStore').useUIStore.setState({ sidebarTab: 'bookmarks', sidebarOpen: true })
-        } else {
-          console.log('[Shortcuts] ⚠ No document loaded, cannot add bookmark')
-        }
-        return
-      }
-
-      // Toggle sidebar (Ctrl+\)
-      if (modifier && e.key === '\\') {
-        e.preventDefault()
-        toggleSidebar()
-        return
-      }
-
-      // Zoom in (Ctrl++)
-      if (modifier && (e.key === '+' || e.key === '=')) {
-        e.preventDefault()
-        setZoom(zoom + 10)
-        return
-      }
-
-      // Zoom out (Ctrl+-)
-      if (modifier && e.key === '-') {
-        e.preventDefault()
-        setZoom(zoom - 10)
-        return
-      }
-
-      // Reset zoom (Ctrl+0)
-      if (modifier && e.key === '0') {
-        e.preventDefault()
-        setZoom(100, 'custom')
-        return
-      }
-
-      // Fit to width (Ctrl+1)
-      if (modifier && e.key === '1') {
-        e.preventDefault()
-        setZoom(100, 'fit-width')
-        return
-      }
-
-      // Fit to page (Ctrl+2)
-      if (modifier && e.key === '2') {
-        e.preventDefault()
-        setZoom(100, 'fit-page')
-        return
-      }
-
-      // Close search on Escape
-      if (e.key === 'Escape' && searchActive) {
-        e.preventDefault()
-        closeSearch()
-        return
-      }
-
-      // Navigation shortcuts (only if not in input)
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        return
-      }
-
-      // Next page (Arrow Right or Page Down)
-      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
-        e.preventDefault()
-        nextPage()
-        return
-      }
-
-      // Previous page (Arrow Left or Page Up)
-      if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-        e.preventDefault()
-        previousPage()
-        return
-      }
-
-      // First page (Home)
-      if (e.key === 'Home') {
-        e.preventDefault()
-        firstPage()
-        return
-      }
-
-      // Last page (End)
-      if (e.key === 'End') {
-        e.preventDefault()
-        lastPage()
-        return
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 }

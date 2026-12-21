@@ -1,0 +1,173 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { X } from 'lucide-react'
+import { useUIStore } from '../stores/uiStore'
+import { useBookmarkStore } from '../stores/bookmarkStore'
+import { modifier } from '../hooks/useKeyboardShortcuts'
+import { useDocumentStore } from '../stores/documentStore'
+import { useViewStore } from '../stores/viewStore'
+import { recognize, clearRecognition } from '../lib/recognition'
+
+function Dialog({ title, close, children }: { title: string, close: () => void, children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    dialog.querySelector('input')?.select()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog ref={ref} onCancel={close} aria-label={title}
+      className="m-auto w-[390px] rounded-2xl p-6 text-sm shadow-xl backdrop:bg-black/20">
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="font-semibold text-lg">{title}</h2>
+        <button className="tool" aria-label="Cancel" onClick={close}><X /></button>
+      </div>
+      {children}
+    </dialog>
+  )
+}
+
+const shortcuts: [string, string, boolean?][] = [
+  ['Open PDF', 'O'], ['Close PDF', 'W'], ['Find in document', 'F'],
+  ['Select current match in Find', 'Enter'], ['Highlight selection or toggle mode', 'H'], ['Add bookmark', 'B'],
+  ['Show highlights', 'Shift + H'], ['Show bookmarks', 'Shift + B'],
+  ['Toggle sidebar', '\\'], ['Toggle toolbar', 'T'], ['Save annotations', 'S'],
+  ['Zoom in / out', '+ / −'], ['Actual size', '0'], ['Fit width / page / height', '1 / 2 / 3'],
+  ['Export notes', 'E'], ['Undo', 'Z'], ['Redo', 'Shift + Z'],
+  ['Previous / next page', '← / →', true], ['First / last page', 'Home / End', true],
+]
+
+function ExportPdfDialog() {
+  const count = useDocumentStore(s => s.recognized.size)
+  const [complete, setComplete] = useState(!count)
+  const close = () => useUIStore.setState({ recognitionDialog: false })
+  return (
+    <Dialog title="Save searchable PDF" close={close}>
+      <form className="space-y-4" onSubmit={event => {
+        event.preventDefault()
+        const remember = new FormData(event.currentTarget).has('remember')
+        void recognize(complete ? 'all' : 'existing', remember, true)
+      }}>
+        <p className="text-gray-600">Save a copy with all the original pages and an invisible text layer. Markup notes and highlights stay in the app.</p>
+        {count ? <>
+          <p>Markup has recognized text on {count} {count === 1 ? 'page' : 'pages'}.</p>
+          <label className="flex items-start gap-2">
+            <input className="mt-1" type="checkbox" checked={complete} onChange={e => setComplete(e.target.checked)} />
+            Recognize remaining scans before saving
+          </label>
+        </> : <p>Markup will recognize scanned English text on this device before saving. Pages with existing text are skipped.</p>}
+        {complete && <label className="flex items-start gap-2">
+          <input className="mt-1" type="checkbox" name="remember" defaultChecked />
+          Keep recognized text in Markup too
+        </label>}
+        <p className="text-xs text-gray-500">{complete ? 'Recognition can take a few minutes. Check important quotes against the scan.' : 'Scans without recognized text will remain image-only.'}</p>
+        <div className="flex items-center justify-end gap-4">
+          <button type="button" onClick={close}>Cancel</button>
+          <button className="primary">{complete ? 'Recognize and save…' : 'Save a copy…'}</button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+function RecognitionDialog() {
+  const page = useViewStore(s => s.currentPage)
+  const { fingerprint, recognized, numPages } = useDocumentStore.getState()
+  const close = () => useUIStore.setState({ recognitionDialog: false })
+  return (
+    <Dialog title="Recognize text" close={close}>
+      <form className="space-y-4" onSubmit={event => {
+        event.preventDefault()
+        const form = new FormData(event.currentTarget)
+        void recognize(form.get('pages') === 'all' ? 'all' : 'current', form.has('remember'), form.has('export'))
+      }}>
+        <p className="text-gray-600">Make scanned English text searchable and selectable. Recognition runs on this device and skips pages that already have text.</p>
+        <fieldset className="grid gap-2">
+          <legend className="sr-only">Pages to recognize</legend>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="pages" value="current" defaultChecked /> Current page ({page})
+          </label>
+          {numPages > 1 && <label className="flex items-center gap-2">
+            <input type="radio" name="pages" value="all" /> All pages ({numPages})
+          </label>}
+        </fieldset>
+        {fingerprint ? <div className="grid gap-2">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="remember" defaultChecked /> Save recognized text on this computer
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="export" /> Save a searchable PDF when finished
+          </label>
+        </div> : <p className="text-sm text-gray-500">For password-protected files, recognized text is available only until you close the document.</p>}
+        <p className="text-xs text-gray-500">Recognition can make mistakes. Check quotes against the original page.</p>
+        <div className="flex items-center justify-end gap-3">
+          {recognized.size > 0 && <button type="button" className="mr-auto text-red-600 text-xs" onClick={() => {
+            if (confirm('Clear recognized text for this PDF? Bookmarks and highlights will be kept.')) void clearRecognition()
+          }}>Clear recognized text</button>}
+          <button className="primary">Recognize</button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+export default function Dialogs() {
+  const { password, editor, shortcuts: showShortcuts, recognitionDialog } = useUIStore()
+  if (password) return (
+    <Dialog key="password" title="Unlock PDF" close={() => password.respond(null)}>
+      <form onSubmit={event => {
+        event.preventDefault()
+        password.respond(String(new FormData(event.currentTarget).get('password')))
+      }}>
+        <label>Document password
+          <input type="password" className="field mt-2" autoFocus required name="password" autoComplete="off" />
+        </label>
+        {password.retry && <p role="alert" className="text-red-600 mt-2">Incorrect password. Try again.</p>}
+        <button className="primary mt-5 w-full">Unlock</button>
+      </form>
+    </Dialog>
+  )
+  if (recognitionDialog === 'export') return <ExportPdfDialog />
+  if (recognitionDialog === 'recognize') return <RecognitionDialog />
+  if (editor) {
+    const close = () => useUIStore.setState({ editor: null })
+    return (
+      <Dialog key="editor" title={editor.id ? 'Edit bookmark' : 'Add bookmark'} close={close}>
+        <form className="space-y-4" onSubmit={event => {
+          event.preventDefault()
+          const data = new FormData(event.currentTarget)
+          const title = String(data.get('title')).trim() || `Page ${editor.pageNum}`
+          const note = String(data.get('note')).trim()
+          const { addBookmark, updateBookmark } = useBookmarkStore.getState()
+          if (editor.id) updateBookmark(editor.id, { title, note })
+          else addBookmark(editor.pageNum, title, note, editor.fraction)
+          close()
+        }}>
+          <label className="block">Title
+            <input className="field mt-1.5" autoFocus name="title" maxLength={240}
+              defaultValue={editor.title} placeholder={`Page ${editor.pageNum}`} />
+          </label>
+          <label className="block">Note <span className="text-gray-500">(optional)</span>
+            <textarea className="field mt-1.5 resize-none" name="note" rows={4} defaultValue={editor.note} />
+          </label>
+          <div className="flex items-center justify-between">
+            <span className="text-gray-500">Page {editor.pageNum}</span>
+            <button className="primary">{editor.id ? 'Save changes' : 'Add bookmark'}</button>
+          </div>
+        </form>
+      </Dialog>
+    )
+  }
+  if (showShortcuts) return (
+    <Dialog key="shortcuts" title="Keyboard shortcuts" close={() => useUIStore.setState({ shortcuts: false })}>
+      <dl className="text-[13px]">
+        {shortcuts.map(([label, key, plain]) => (
+          <div key={label} className="flex justify-between items-center py-1.5 border-t border-gray-100">
+            <dt>{label}</dt><dd><kbd>{!plain && modifier + ' + '}{key}</kbd></dd>
+          </div>
+        ))}
+      </dl>
+    </Dialog>
+  )
+  return null
+}

@@ -1,231 +1,140 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { TextLayer, type PDFPageProxy, type RenderTask } from 'pdfjs-dist'
 import { useDocumentStore } from '../../stores/documentStore'
-import { useViewStore } from '../../stores/viewStore'
-import { useHighlightStore } from '../../stores/highlightStore'
 import SearchHighlight from './SearchHighlight'
 import HighlightOverlay from './HighlightOverlay'
-import FloatingColorPicker from '../FloatingColorPicker/FloatingColorPicker'
-import type { PDFPageProxy } from 'pdfjs-dist'
-import { renderTextLayer } from 'pdfjs-dist'
-import { useTextSelection } from '../../hooks/useTextSelection'
-import type { SelectionData } from '../../hooks/useTextSelection'
 import '../../styles/textLayer.css'
 
 interface PDFPageProps {
   pageNumber: number
+  scale: number
+  pixelRatio: number
 }
 
-function PDFPage({ pageNumber }: PDFPageProps) {
-  const { pdfDocument } = useDocumentStore()
-  const { zoom, zoomMode } = useViewStore()
-  const { addHighlight, currentColor } = useHighlightStore()
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
-  const textLayerRef = useRef<HTMLDivElement>(null)
-  const [page, setPage] = useState<PDFPageProxy | null>(null)
-  const [scale, setScale] = useState(1)
-  const [isLoading, setIsLoading] = useState(true)
-  const [textLayerReady, setTextLayerReady] = useState(false)
-  const [showColorPicker, setShowColorPicker] = useState(false)
-  const [pickerPosition, setPickerPosition] = useState({ x: 0, y: 0 })
-  const [pendingSelection, setPendingSelection] = useState<SelectionData | null>(null)
-
-  // Load page
+// Render into a fresh canvas. Keep the last frame scaled by CSS while
+// resizing and never hand PDF.js a canvas still owned by a cancelled task.
+function usePageCanvas(page: PDFPageProxy | null, scale: number, pixelRatio: number) {
+  const host = useRef<HTMLDivElement>(null)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
-    if (!pdfDocument) return
+    const container = host.current
+    if (!page || !container) return
+    let disposed = false
+    let task: RenderTask | undefined
 
-    let isMounted = true
-
-    const loadPage = async () => {
+    const paint = async () => {
+      const canvas = document.createElement('canvas')
       try {
-        const pdfPage = await pdfDocument.getPage(pageNumber)
-        if (isMounted) {
-          setPage(pdfPage)
-          setIsLoading(false)
-        }
+        const viewport = page.getViewport({ scale })
+        // Bound backing-store memory on high-DPI monitors and large scans.
+        const { width, height } = viewport
+        const ratio = Math.min(pixelRatio, Math.sqrt(12_000_000 / (width * height)), 8192 / Math.max(width, height))
+        canvas.width = Math.max(1, Math.ceil(width * ratio))
+        canvas.height = Math.max(1, Math.ceil(height * ratio))
+        canvas.className = 'block w-full h-full'
+        const transform = [canvas.width / width, 0, 0, canvas.height / height, 0, 0]
+        task = page.render({ canvas, viewport, transform })
+        await task.promise
+        if (disposed) return
+        const previous = container.firstElementChild
+        container.replaceChildren(canvas)
+        if (previous instanceof HTMLCanvasElement) previous.width = 0
+        setFailed(false)
       } catch (error) {
-        console.error(`Error loading page ${pageNumber}:`, error)
-        if (isMounted) {
-          setIsLoading(false)
-        }
+        if (disposed) return
+        console.error('Could not render page', page.pageNumber, error)
+        setFailed(true)
       }
     }
 
-    loadPage()
-
+    // During continuous wheel zoom or panel resizing, rasterize at rest.
+    const timer = window.setTimeout(paint, container.firstElementChild ? 80 : 0)
     return () => {
-      isMounted = false
+      disposed = true
+      window.clearTimeout(timer)
+      task?.cancel()
     }
-  }, [pdfDocument, pageNumber])
+  }, [page, scale, pixelRatio])
+  return { host, failed }
+}
 
-  // Calculate scale based on zoom mode
+function PDFPage({ pageNumber, scale, pixelRatio }: PDFPageProps) {
+  const [page, setPage] = useState<PDFPageProxy | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const { host, failed } = usePageCanvas(page, scale, pixelRatio)
+  const textLayerRef = useRef<HTMLDivElement>(null)
+  const [layer, setLayer] = useState<TextLayer | null>(null)
+  const recognized = useDocumentStore(s => s.recognized.has(pageNumber))
+
   useEffect(() => {
-    if (!page || !containerRef.current) return
-
-    const container = containerRef.current.parentElement
-    if (!container) return
-
-    const viewport = page.getViewport({ scale: 1 })
-    let newScale = 1
-
-    if (zoomMode === 'fit-width') {
-      const containerWidth = container.clientWidth - 64 // padding
-      newScale = containerWidth / viewport.width
-    } else if (zoomMode === 'fit-height') {
-      const containerHeight = container.clientHeight - 64
-      newScale = containerHeight / viewport.height
-    } else if (zoomMode === 'fit-page') {
-      const containerWidth = container.clientWidth - 64
-      const containerHeight = container.clientHeight - 64
-      const widthScale = containerWidth / viewport.width
-      const heightScale = containerHeight / viewport.height
-      newScale = Math.min(widthScale, heightScale)
-    } else {
-      newScale = zoom / 100
-    }
-
-    setScale(newScale)
-  }, [page, zoom, zoomMode])
-
-  // Render page to canvas
-  useEffect(() => {
-    if (!page || !canvasRef.current) return
-
-    const canvas = canvasRef.current
-    const context = canvas.getContext('2d')
-    if (!context) return
-
-    const viewport = page.getViewport({ scale })
-
-    // Set canvas dimensions
-    canvas.width = viewport.width
-    canvas.height = viewport.height
-
-    // Render PDF page
-    const renderTask = page.render({
-      canvasContext: context,
-      viewport: viewport,
-    })
-
-    renderTask.promise.catch((error) => {
-      if (error.name !== 'RenderingCancelledException') {
-        console.error(`Error rendering page ${pageNumber}:`, error)
-      }
-    })
-
-    return () => {
-      renderTask.cancel()
-    }
-  }, [page, scale, pageNumber])
-
-  // Render text layer for selection
-  useEffect(() => {
-    if (!page || !textLayerRef.current || scale === 0) return
-
-    const textLayerDiv = textLayerRef.current
-    // Clear previous text layer safely (avoid innerHTML for security)
-    while (textLayerDiv.firstChild) {
-      textLayerDiv.removeChild(textLayerDiv.firstChild)
-    }
-    setTextLayerReady(false)
-
-    const viewport = page.getViewport({ scale })
-
-    page.getTextContent().then((textContent) => {
-      renderTextLayer({
-        textContentSource: textContent,
-        container: textLayerDiv,
-        viewport: viewport,
-        textDivs: []
-      }).promise.then(() => {
-        setTextLayerReady(true)
-      }).catch((error) => {
-        console.error(`Error rendering text layer for page ${pageNumber}:`, error)
+    const { pdfDocument, getPageDimensions } = useDocumentStore.getState()
+    if (!pdfDocument) return
+    let disposed = false
+    let loaded: PDFPageProxy | undefined
+    Promise.all([pdfDocument.getPage(pageNumber), getPageDimensions(pageNumber)])
+      .then(([proxy]) => {
+        if (disposed) return
+        loaded = proxy
+        setPage(proxy)
       })
-    }).catch((error) => {
-      console.error(`Error getting text content for page ${pageNumber}:`, error)
-    })
-  }, [page, scale, pageNumber])
+      .catch(error => {
+        if (disposed) return
+        console.error('Could not load page', pageNumber, error)
+        setLoadFailed(true)
+      })
+    return () => {
+      disposed = true
+      loaded?.cleanup()
+    }
+  }, [pageNumber])
 
-  // Handle text selection for highlighting
-  const handleTextSelection = useCallback((selection: SelectionData) => {
-    if (selection.clientRects.length === 0) return
+  // Keep the text nodes alive across zooms so native selections and Find
+  // ranges stay attached. PDF.js recalculates glyph scaling via update().
+  useEffect(() => {
+    const container = textLayerRef.current
+    if (!page || !container) return
+    setLayer(null)
+    let disposed = false
+    let textLayer: TextLayer | undefined
+    useDocumentStore.getState().getPageText(pageNumber)
+      .then(async textContentSource => {
+        if (disposed) return
+        textLayer = new TextLayer({ container, textContentSource, viewport: page.getViewport({ scale: 1 }) })
+        await textLayer.render()
+        if (!disposed) setLayer(textLayer)
+      })
+      .catch(error => {
+        if (!disposed) console.warn('Could not extract text for page', pageNumber, error)
+      })
+    return () => {
+      disposed = true
+      textLayer?.cancel()
+      container.replaceChildren()
+    }
+  }, [page, pageNumber, recognized])
 
-    // Get center point of first rect for picker position
-    const firstRect = selection.clientRects[0]
-    setPickerPosition({
-      x: firstRect.left + firstRect.width / 2,
-      y: firstRect.top
-    })
-    setPendingSelection(selection)
-    setShowColorPicker(true)
-  }, [])
-
-  useTextSelection(pageNumber, scale, containerRef, handleTextSelection)
-
-  if (isLoading) {
-    return (
-      <div className="pdf-page-container flex items-center justify-center bg-white rounded shadow-soft w-[600px] h-[800px]">
-        <div className="text-gray-400">Loading page {pageNumber}...</div>
-      </div>
-    )
-  }
-
-  if (!page) {
-    return (
-      <div className="pdf-page-container flex items-center justify-center bg-white rounded shadow-soft w-[600px] h-[800px]">
-        <div className="text-red-400">Failed to load page {pageNumber}</div>
-      </div>
-    )
-  }
+  useLayoutEffect(() => {
+    if (layer && page) layer.update({ viewport: page.getViewport({ scale }) })
+  }, [page, layer, scale, pixelRatio])
 
   return (
     <>
-      <div
-        ref={containerRef}
-        className="pdf-page-container relative bg-white rounded shadow-soft"
-      >
-        <canvas ref={canvasRef} className="block" />
-
-        {/* Text layer for selection */}
-        <div
-          ref={textLayerRef}
-          className="textLayer absolute inset-0"
-          style={{ opacity: 0 }}
-        />
-
-        {/* Highlight overlay */}
-        <HighlightOverlay pageNumber={pageNumber} scale={scale} />
-
-        {/* Search highlight layer */}
-        <SearchHighlight pageNumber={pageNumber} scale={scale} />
-      </div>
-
-      {/* Floating color picker for creating highlights */}
-      {showColorPicker && pendingSelection && (
-        <FloatingColorPicker
-          position={pickerPosition}
-          selectedColor={currentColor}
-          onColorSelect={(color) => {
-            addHighlight({
-              pageNum: pendingSelection.pageNum,
-              text: pendingSelection.text,
-              rects: pendingSelection.rects,
-              color
-            })
-            setShowColorPicker(false)
-            setPendingSelection(null)
-            // Clear browser selection
-            window.getSelection()?.removeAllRanges()
-          }}
-          onClose={() => {
-            setShowColorPicker(false)
-            setPendingSelection(null)
-          }}
-        />
+      <div ref={host} className="absolute inset-0 select-none" aria-hidden="true" />
+      <div ref={textLayerRef} className="textLayer" data-recognized={recognized}
+        style={{ '--total-scale-factor': scale * (page?.userUnit ?? 1) } as CSSProperties}
+      />
+      <HighlightOverlay pageNumber={pageNumber} scale={scale} />
+      {layer && textLayerRef.current && (
+        <SearchHighlight pageNumber={pageNumber} scale={scale} textLayer={textLayerRef.current} />
+      )}
+      {(loadFailed || failed) && (
+        <div className="absolute inset-0 grid place-items-center bg-white text-sm text-gray-500" role="alert">
+          Couldn’t display page {pageNumber}
+        </div>
       )}
     </>
   )
 }
 
-export default PDFPage
+export default memo(PDFPage)

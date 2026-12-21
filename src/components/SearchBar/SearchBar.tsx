@@ -1,177 +1,119 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
+import { AlertTriangle, CaseSensitive, ChevronDown, ChevronUp, LoaderCircle, ScanText, Search, TextSelect, WholeWord, X } from 'lucide-react'
 import { useSearchStore } from '../../stores/searchStore'
 import { useViewStore } from '../../stores/viewStore'
+import { modifier } from '../../hooks/useKeyboardShortcuts'
 
-function SearchBar() {
+const button = 'grid h-7 w-7 shrink-0 place-items-center rounded-md text-gray-600 hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-35 aria-pressed:bg-blue-50 aria-pressed:text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-500'
+
+function SearchBar({ onRecognize, recognizing }: { onRecognize: () => void, recognizing?: boolean }) {
   const {
-    query,
-    setQuery,
-    matches,
-    currentMatchIndex,
-    nextMatch,
-    previousMatch,
-    closeSearch,
-    caseSensitive,
-    wholeWord,
-    toggleCaseSensitive,
-    toggleWholeWord,
+    query, setQuery, matches, currentMatchIndex, pendingMatch, nextMatch, previousMatch, selectMatch, closeSearch,
+    caseSensitive, wholeWord, toggleCaseSensitive, toggleWholeWord, focusRequest, isSearching, hasText, skippedPages,
   } = useSearchStore()
+  const input = useRef<HTMLInputElement>(null)
 
-  const { setPage } = useViewStore()
-  const inputRef = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    input.current?.focus()
+    input.current?.select()
+  }, [focusRequest])
 
-  // Focus input when search bar opens
-  useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
+  useLayoutEffect(() => {
+    // An off-screen page needs to be mounted before its text range can
+    // be measured. SearchHighlight takes care of the final positioning.
+    if (!pendingMatch || useSearchStore.getState().pendingMatch !== pendingMatch) return
+    const { currentPage, setPage } = useViewStore.getState()
+    if (currentPage !== pendingMatch.pageNum) setPage(pendingMatch.pageNum)
+  }, [pendingMatch])
 
-  // Auto-scroll to current match when it changes
-  useEffect(() => {
-    if (matches.length > 0 && currentMatchIndex >= 0) {
-      const currentMatch = matches[currentMatchIndex]
-      if (currentMatch) {
-        // Navigate to the page with the match
-        setPage(currentMatch.pageNum)
+  let count = ''
+  if (matches.length) count = `${currentMatchIndex + 1} of ${matches.length}`
+  else if (isSearching) count = 'Searching…'
+  else if (skippedPages) count = 'Search incomplete'
+  else if (query.trim()) count = hasText ? 'No matches' : 'No searchable text'
 
-        // TODO: Scroll to the exact position on the page in Phase 5
-        console.log(`Navigated to page ${currentMatch.pageNum} for match ${currentMatchIndex + 1}`)
-      }
-    }
-  }, [currentMatchIndex, matches, setPage])
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    nextMatch()
-  }
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      if (e.shiftKey) {
-        previousMatch()
-      } else {
-        nextMatch()
-      }
-    }
-  }
+  const warning = `Unable to search ${skippedPages} ${skippedPages === 1 ? 'page' : 'pages'}`
 
   return (
-    <div className="absolute top-16 right-4 bg-white rounded-lg shadow-soft-lg border border-gray-200 p-3 w-80 animate-fade-in z-50">
-      <form onSubmit={handleSubmit} className="space-y-2">
-        {/* Search Input */}
-        <div className="flex items-center gap-2">
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Find in document..."
-            className="flex-1 px-3 py-1.5 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-
-          <button
-            type="button"
-            onClick={closeSearch}
-            className="icon-button"
-            title="Close (Escape)"
-          >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
-        </div>
-
-        {/* Match Counter and Navigation */}
-        <div className="flex items-center justify-between">
-          <div className="text-xs text-gray-600">
-            {matches.length > 0
-              ? `${currentMatchIndex + 1} of ${matches.length}`
-              : query
-              ? 'No matches'
-              : ''}
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={previousMatch}
-              disabled={matches.length === 0}
-              className="icon-button disabled:opacity-30 disabled:cursor-not-allowed text-xs"
-              title="Previous (Shift+Enter)"
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M5 15l7-7 7 7"
-                />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              onClick={nextMatch}
-              disabled={matches.length === 0}
-              className="icon-button disabled:opacity-30 disabled:cursor-not-allowed text-xs"
-              title="Next (Enter)"
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M19 9l-7 7-7-7"
-                />
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        {/* Options */}
-        <div className="flex items-center gap-3 pt-1 text-xs">
-          <label className="flex items-center gap-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={caseSensitive}
-              onChange={toggleCaseSensitive}
-              className="rounded"
-            />
-            <span className="text-gray-700">Match case</span>
-          </label>
-
-          <label className="flex items-center gap-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={wholeWord}
-              onChange={toggleWholeWord}
-              className="rounded"
-            />
-            <span className="text-gray-700">Whole word</span>
-          </label>
-        </div>
-      </form>
+    <div
+      role="search"
+      aria-label="Find in document"
+      className="absolute top-16 right-4 z-40 flex w-[478px] max-w-[calc(100vw-2rem)] animate-fade-in flex-wrap items-center gap-1 rounded-xl border border-black/10 bg-white p-2 shadow-soft-lg"
+      onKeyDown={event => {
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          event.preventDefault()
+          event.stopPropagation()
+          closeSearch()
+        }
+      }}
+      onMouseDown={event => {
+        // Keep focus in the query when navigation or filters are clicked.
+        if ((event.target as Element).closest('button')) {
+          event.preventDefault()
+          input.current?.focus()
+        }
+      }}
+    >
+      <div className="mr-1 flex min-w-0 flex-1 items-center gap-2 rounded-md bg-gray-100 px-2 py-1.5 text-gray-500 ring-1 ring-inset ring-gray-200 focus-within:ring-2 focus-within:ring-blue-500">
+        {isSearching ? <LoaderCircle size={15} className="shrink-0 animate-spin" /> : <Search size={15} className="shrink-0" />}
+        <input
+          ref={input}
+          type="text"
+          aria-label="Find in document"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              event.stopPropagation()
+              if (event.ctrlKey || event.metaKey) selectMatch()
+              else if (event.shiftKey) previousMatch()
+              else nextMatch()
+            }
+          }}
+          maxLength={1024}
+          spellCheck={false}
+          placeholder="Find in document"
+          className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none"
+        />
+        <span role="status" className="shrink-0 text-xs tabular-nums">{count}</span>
+        {skippedPages > 0 && (
+          <span role="alert" title={warning} className="text-amber-700">
+            <span className="sr-only">{warning}</span>
+            <AlertTriangle size={14} />
+          </span>
+        )}
+      </div>
+      <button className={button} title="Match case" aria-label="Match case" aria-pressed={caseSensitive} onClick={toggleCaseSensitive}>
+        <CaseSensitive size={19} />
+      </button>
+      <button className={button} title="Whole word" aria-label="Whole word" aria-pressed={wholeWord} onClick={toggleWholeWord}>
+        <WholeWord size={18} />
+      </button>
+      <span className="mx-0.5 h-5 w-px bg-gray-200" />
+      <button className={button} title="Previous match (Shift+Enter)" aria-label="Previous match" onClick={previousMatch} disabled={!matches.length}>
+        <ChevronUp size={17} />
+      </button>
+      <button className={button} title="Next match (Enter)" aria-label="Next match" onClick={nextMatch} disabled={!matches.length}>
+        <ChevronDown size={17} />
+      </button>
+      <button className={button} title={`Select match (${modifier}+Enter)`} aria-label="Select match" onClick={selectMatch} disabled={!matches.length}>
+        <TextSelect size={16} />
+      </button>
+      <button className={button} title="Close find (Escape)" aria-label="Close find" onClick={closeSearch}>
+        <X size={16} />
+      </button>
+      {!!query.trim() && !isSearching && !hasText && !skippedPages && (
+        <button
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-blue-700 enabled:hover:bg-blue-50 disabled:text-gray-500"
+          onClick={onRecognize}
+          disabled={recognizing}
+        >
+          <ScanText size={15} />
+          {recognizing ? 'Recognizing text…' : 'Recognize English text on this device'}
+        </button>
+      )}
     </div>
   )
 }

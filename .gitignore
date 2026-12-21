@@ -11,7 +11,32 @@ node_modules
 dist
 dist-electron
 release
+/output/
+/tmp/
+coverage/
 *.local
+*.tsbuildinfo
+
+# Local research material, screenshots and development notes
+/samples/
+/troubleshoot/
+/markup-prompt.md
+/markup_black_lab.png
+/CLAUDE.md
+/.claude/
+/.codex/
+*.pdf
+!/tests/protected.pdf
+
+# Credentials and local environment
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.p12
+*.pfx
+*.key
 
 # Editor directories and files
 .vscode/*
@@ -28,3 +53,5 @@ release
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
+*.sqlite*

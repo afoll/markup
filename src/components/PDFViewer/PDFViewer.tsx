@@ -1,105 +1,187 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useTextSelection } from '../../hooks/useTextSelection'
 import { useDocumentStore } from '../../stores/documentStore'
+import { useHighlightStore } from '../../stores/highlightStore'
 import { useViewStore } from '../../stores/viewStore'
+import FloatingColorPicker from '../FloatingColorPicker/FloatingColorPicker'
+import { pageIndexAt, pageLayout, positionAt, restorePosition, visiblePages, type ScrollState, type Point } from './pageLayout'
 import PDFPage from './PDFPage'
 
-function PDFViewer() {
-  const { pdfDocument, numPages } = useDocumentStore()
-  const { currentPage, viewMode, setPage } = useViewStore()
+function Reader({ numPages }: { numPages: number }) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const scroll = useRef<ScrollState | null>(null)
+  const pointer = useRef<Point | null>(null)
+  const [top, setTop] = useState(0)
+  const [size, setSize] = useState({ width: 0, height: 0, pixelRatio: 1 })
+  const dimensions = useDocumentStore(state => state.pageDimensions)
+  const currentPage = useViewStore(state => state.currentPage)
+  const mode = useViewStore(state => state.viewMode)
+  const zoomMode = useViewStore(state => state.zoomMode)
+  const zoom = useViewStore(state => state.zoom)
+  const navigation = useViewStore(state => state.navigation)
+  const currentColor = useHighlightStore(state => state.currentColor)
+  const highlightMode = useHighlightStore(state => state.highlightMode)
+  const { picker, onColorSelect, onClose } = useTextSelection(containerRef)
 
-  // Calculate current page based on scroll position
-  useEffect(() => {
-    const container = containerRef.current
-    if (!container || viewMode !== 'continuous') return
-
-    const handleScroll = () => {
-      const scrollTop = container.scrollTop
-      const viewportHeight = container.clientHeight
-
-      // Simple calculation: find which page is most visible
-      const pages = container.querySelectorAll('.pdf-page-container')
-      let maxVisiblePage = 1
-      let maxVisibleArea = 0
-
-      pages.forEach((pageEl, index) => {
-        const rect = pageEl.getBoundingClientRect()
-        const containerRect = container.getBoundingClientRect()
-
-        // Calculate visible area
-        const visibleTop = Math.max(rect.top, containerRect.top)
-        const visibleBottom = Math.min(rect.bottom, containerRect.bottom)
-        const visibleArea = Math.max(0, visibleBottom - visibleTop)
-
-        if (visibleArea > maxVisibleArea) {
-          maxVisibleArea = visibleArea
-          maxVisiblePage = index + 1
-        }
-      })
-
-      if (maxVisiblePage !== currentPage) {
-        setPage(maxVisiblePage)
-      }
+  useLayoutEffect(() => {
+    const element = containerRef.current!
+    const measure = () => {
+      const width = element.clientWidth
+      const height = element.clientHeight
+      const pixelRatio = window.devicePixelRatio
+      setSize(old => width === old.width && height === old.height && pixelRatio === old.pixelRatio
+        ? old : { width, height, pixelRatio })
     }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
 
-    container.addEventListener('scroll', handleScroll)
-    return () => container.removeEventListener('scroll', handleScroll)
-  }, [viewMode, currentPage, setPage])
+  useEffect(() => {
+    const element = containerRef.current!
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      const { zoom, setZoom } = useViewStore.getState()
+      const delta = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1)
+      const next = Math.min(500, Math.max(25, zoom * Math.exp(-delta * 0.003)))
+      if (next === zoom) return
+      const bounds = element.getBoundingClientRect()
+      pointer.current = { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+      setZoom(next)
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [])
 
-  if (!pdfDocument) {
-    return (
-      <div className="flex flex-col items-center justify-center flex-1 bg-gray-50">
-        <img
-          src="/icon.png"
-          alt="Markup icon"
-          className="w-32 h-32 mb-4 opacity-60"
-        />
-        <p className="text-gray-500 text-lg mb-2">No PDF loaded</p>
-        <p className="text-gray-400 text-sm">
-          Press <kbd className="px-2 py-1 bg-gray-200 rounded">Ctrl+O</kbd> to open a file
-        </p>
-      </div>
-    )
+  const first = mode === 'continuous' ? 1 : mode === 'single' ? currentPage : Math.ceil(currentPage / 2) * 2 - 1
+  const count = mode === 'continuous' ? numPages : mode === 'single' ? 1 : Math.min(2, numPages - first + 1)
+  const customZoom = zoomMode === 'custom' ? zoom : 100
+  const layout = useMemo(() => pageLayout({
+    viewport: size, dimensions, mode, first, count, zoomMode, zoom: customZoom,
+  }), [size, dimensions, mode, first, count, zoomMode, customZoom])
+
+  useLayoutEffect(() => {
+    const element = containerRef.current
+    if (!element || !size.width || !size.height) return
+    const previous = scroll.current
+    if (previous?.layout === layout && previous.navigation === navigation) return
+    const view = useViewStore.getState()
+    if (view.navigation !== navigation) return
+    const jump = !previous || previous.pending || previous.navigation !== navigation
+    const pinch = pointer.current
+    pointer.current = null
+    element.scrollTo(restorePosition(previous, layout, navigation, currentPage, pinch))
+    const { scrollTop, scrollLeft } = element
+    let position = view.position
+    if (pinch || (jump && navigation.rect)) {
+      position = positionAt(layout, scrollTop, currentPage, !!navigation.rect && jump)
+    } else if (!layout.pages[position.page - first]) {
+      // Switching to a single sheet can remove the preceding line's page.
+      position = { page: currentPage, fraction: 0 }
+    }
+    const measured = layout.mode === 'two-page'
+      ? layout.pages.every(page => dimensions.has(page.pageNumber))
+      : dimensions.has(currentPage)
+    scroll.current = {
+      layout, navigation, position, top: scrollTop, left: scrollLeft, pending: jump && !measured,
+    }
+    if (position !== view.position) useViewStore.setState({ position })
+    setTop(scrollTop)
+  }, [layout, navigation, currentPage, dimensions, size, first])
+
+  // Fit modes report their real zoom so the next +/- step starts there.
+  useLayoutEffect(() => {
+    if (zoomMode === 'custom' || !size.width || !size.height) return
+    const page = layout.pages[currentPage - first]
+    if (!page) return
+    const effective = Math.round(page.scale * 100)
+    if (effective !== zoom) useViewStore.setState({ zoom: effective })
+  }, [zoomMode, layout, first, currentPage, zoom, size])
+
+  const track = (state: ScrollState, page: number) => {
+    state.pending = false
+    state.position = positionAt(state.layout, state.top, page)
+    useViewStore.setState({ currentPage: page, position: state.position })
+  }
+
+  const onScroll = () => {
+    const element = containerRef.current
+    const state = scroll.current
+    if (!state || !element) return
+    const { scrollTop, scrollLeft, clientHeight, clientWidth, scrollHeight } = element
+    // Chromium can clamp the scroll offset before ResizeObserver runs. That
+    // event is not a reading gesture. Keep the saved anchor through reflow.
+    if (state.layout.viewport.height !== clientHeight || state.layout.viewport.width !== clientWidth) return
+    if (state.top === scrollTop && state.left === scrollLeft) return
+    const vertical = state.top !== scrollTop
+    const horizontal = state.left !== scrollLeft
+    state.left = scrollLeft
+    state.top = scrollTop
+    let page = currentPage
+    if (mode === 'continuous' && vertical) {
+      setTop(scrollTop)
+      const center = scrollTop + clientHeight / 2
+      page = scrollTop <= 0 ? 1 : scrollTop + clientHeight >= scrollHeight - 1
+        ? numPages : pageIndexAt(layout.pages, center) + 1
+    } else if (mode === 'two-page' && horizontal) {
+      const center = scrollLeft + element.clientWidth / 2
+      page = layout.pages.find(p => center >= p.left && center <= p.left + p.width)?.pageNumber ?? currentPage
+    }
+    if (vertical || page !== currentPage) track(state, page)
   }
 
   return (
-    <div
-      ref={containerRef}
-      className="flex-1 overflow-auto bg-gray-100 smooth-scroll"
-    >
-      <div className="flex flex-col items-center py-8 gap-4">
-        {viewMode === 'continuous' && (
-          // Render all pages in continuous mode
-          Array.from({ length: numPages }, (_, i) => (
+    <>
+      <div
+        className="pdf-viewer h-full min-w-0 flex-1 overflow-auto bg-[#e9eaec] focus-visible:outline-offset-[-2px]"
+        style={{ overflowAnchor: 'none' }}
+        ref={containerRef}
+        onScroll={onScroll}
+        role="region"
+        aria-label="PDF document"
+        tabIndex={0}
+        data-highlighting={highlightMode}
+      >
+        <div className="relative" style={{ width: layout.width, height: layout.height }}>
+          {size.width > 0 && size.height > 0 && visiblePages(layout, top).map(({ pageNumber, scale, ...box }) => (
             <div
-              key={i + 1}
-              className="pdf-page-container animate-fade-in"
-              data-page={i + 1}
+              key={pageNumber}
+              data-page={pageNumber}
+              data-scale={scale}
+              onPointerDown={() => {
+                if (mode === 'two-page' && scroll.current && currentPage !== pageNumber) {
+                  track(scroll.current, pageNumber)
+                }
+              }}
+              className="pdf-page-container absolute overflow-hidden bg-white"
+              style={{ ...box, boxShadow: '0 1px 3px #202b391a, 0 4px 14px #202b3910' }}
+              role="group"
+              aria-label={`Page ${pageNumber} of ${numPages}`}
             >
-              <PDFPage pageNumber={i + 1} />
+              <PDFPage pageNumber={pageNumber} scale={scale} pixelRatio={size.pixelRatio} />
             </div>
-          ))
-        )}
-
-        {viewMode === 'single' && (
-          // Render only current page in single mode
-          <div className="animate-fade-in">
-            <PDFPage pageNumber={currentPage} />
-          </div>
-        )}
-
-        {viewMode === 'two-page' && (
-          // Render two pages side by side
-          <div className="flex gap-4 animate-fade-in">
-            <PDFPage pageNumber={currentPage} />
-            {currentPage < numPages && (
-              <PDFPage pageNumber={currentPage + 1} />
-            )}
-          </div>
-        )}
+          ))}
+        </div>
       </div>
-    </div>
+      {picker && (
+        <FloatingColorPicker
+          position={picker.position}
+          selectedColor={currentColor}
+          onColorSelect={onColorSelect}
+          onClose={onClose}
+        />
+      )}
+    </>
   )
 }
 
-export default PDFViewer
+export default function PDFViewer() {
+  const pdf = useDocumentStore(state => state.pdfDocument)
+  return pdf ? <Reader key={pdf.loadingTask.docId} numPages={pdf.numPages} /> : null
+}

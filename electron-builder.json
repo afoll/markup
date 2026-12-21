@@ -1,13 +1,21 @@
 {
   "appId": "com.markup.app",
   "productName": "Markup",
+  "toolsets": { "winCodeSign": "1.1.0", "nsis": "1.2.1" },
+  "fileAssociations": [{ "ext": "pdf", "name": "PDF document", "role": "Viewer", "rank": "Alternate" }],
   "directories": {
     "output": "release/${version}"
   },
   "files": [
     "dist",
+    "!dist/screens/**",
+    "!dist/THIRD-PARTY-NOTICES.txt",
     "dist-electron",
     "public/icon.png"
+  ],
+  "extraFiles": [
+    { "from": "LICENSE", "to": "LICENSE" },
+    { "from": "dist/THIRD-PARTY-NOTICES.txt", "to": "THIRD-PARTY-NOTICES.txt" }
   ],
   "mac": {
     "target": ["dmg"],
@@ -15,8 +23,13 @@
     "icon": "public/icon.png"
   },
   "win": {
-    "target": ["nsis"],
+    "target": ["nsis", "zip"],
+    "artifactName": "Markup-${version}-win-${arch}.${ext}",
     "icon": "public/icon.png"
+  },
+  "nsis": {
+    "packElevateHelper": false,
+    "artifactName": "Markup-Setup-${version}.${ext}"
   },
   "linux": {
     "target": ["AppImage"],

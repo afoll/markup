@@ -1,150 +1,92 @@
-import { useState, useEffect, useRef } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { PDFPageProxy, RenderTask } from 'pdfjs-dist'
+import { Bookmark } from 'lucide-react'
+import { useBookmarkStore } from '../../stores/bookmarkStore'
 import { useDocumentStore } from '../../stores/documentStore'
 import { useViewStore } from '../../stores/viewStore'
 
-function ThumbnailsView() {
-  const { pdfDocument, numPages } = useDocumentStore()
-  const { currentPage, setPage } = useViewStore()
-  const [thumbnails, setThumbnails] = useState<Map<number, string>>(new Map())
-  const [loadingPages, setLoadingPages] = useState<Set<number>>(new Set())
-  const containerRef = useRef<HTMLDivElement>(null)
+const Preview = memo(function Preview({ number, size }: { number: number, size: number }) {
+  const pdf = useDocumentStore(s => s.pdfDocument)
+  const host = useRef<HTMLDivElement>(null)
+  const bookmarked = useBookmarkStore(s => !!s.bookmarksByPage.get(number)?.length)
 
   useEffect(() => {
-    if (!pdfDocument) return
-
-    // Generate thumbnails for all pages
-    const generateThumbnails = async () => {
-      for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-        if (thumbnails.has(pageNum)) continue
-
-        setLoadingPages((prev) => new Set(prev).add(pageNum))
-
-        try {
-          const page = await pdfDocument.getPage(pageNum)
-          const viewport = page.getViewport({ scale: 0.2 }) // Small scale for thumbnails
-
-          const canvas = document.createElement('canvas')
-          const context = canvas.getContext('2d')
-
-          if (!context) continue
-
-          canvas.width = viewport.width
-          canvas.height = viewport.height
-
-          await page.render({
-            canvasContext: context,
-            viewport: viewport
-          }).promise
-
-          const dataUrl = canvas.toDataURL()
-
-          setThumbnails((prev) => new Map(prev).set(pageNum, dataUrl))
-          setLoadingPages((prev) => {
-            const newSet = new Set(prev)
-            newSet.delete(pageNum)
-            return newSet
-          })
-        } catch (error) {
-          console.error(`Failed to generate thumbnail for page ${pageNum}:`, error)
-          setLoadingPages((prev) => {
-            const newSet = new Set(prev)
-            newSet.delete(pageNum)
-            return newSet
-          })
-        }
+    if (!pdf) return
+    let task: RenderTask | undefined
+    let loaded: PDFPageProxy | undefined
+    let disposed = false
+    const timer = setTimeout(async () => {
+      try {
+        const page = await pdf.getPage(number)
+        if (disposed) return
+        loaded = page
+        const { width, height } = page.getViewport({ scale: 1 })
+        const viewport = page.getViewport({ scale: 2 * Math.min(size / width, size / height) })
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.ceil(viewport.width)
+        canvas.height = Math.ceil(viewport.height)
+        canvas.className = 'shadow-md border border-black/5'
+        canvas.style.width = viewport.width / 2 + 'px'
+        task = page.render({ viewport, canvas })
+        await task.promise
+        if (!disposed) host.current?.replaceChildren(canvas)
+      } catch {
+        if (!disposed && host.current) host.current.textContent = 'Preview unavailable'
       }
+    }, 70)
+    return () => {
+      clearTimeout(timer)
+      disposed = true
+      task?.cancel()
+      loaded?.cleanup()
     }
-
-    generateThumbnails()
-  }, [pdfDocument, numPages])
-
-  // Scroll to current page thumbnail
-  useEffect(() => {
-    if (!containerRef.current) return
-
-    const currentThumbnail = containerRef.current.querySelector(`[data-page="${currentPage}"]`)
-    if (currentThumbnail) {
-      currentThumbnail.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    }
-  }, [currentPage])
-
-  if (!pdfDocument) {
-    return (
-      <div className="flex items-center justify-center h-full text-gray-400 text-sm">
-        No document loaded
-      </div>
-    )
-  }
-
+  }, [pdf, number, size])
   return (
-    <div ref={containerRef} className="flex flex-col gap-3 py-2">
-      {Array.from({ length: numPages }, (_, i) => i + 1).map((pageNum) => {
-        const isLoading = loadingPages.has(pageNum)
-        const thumbnail = thumbnails.get(pageNum)
-        const isCurrent = pageNum === currentPage
+    <div className="relative grid place-items-center" style={{ height: size }}>
+      <div ref={host} />
+      {bookmarked && <Bookmark size={18} className="absolute top-0 right-2 fill-blue-600 text-blue-600" aria-label="Bookmarked" />}
+    </div>
+  )
+})
 
-        return (
-          <div
-            key={pageNum}
-            data-page={pageNum}
-            onClick={() => setPage(pageNum)}
-            className={`
-              flex flex-col items-center gap-2 p-2 rounded-lg cursor-pointer
-              transition-all duration-200 hover:bg-gray-50
-              ${isCurrent ? 'bg-blue-50 ring-2 ring-blue-500' : 'bg-white'}
-            `}
-          >
-            {/* Thumbnail */}
-            <div className="relative w-full aspect-[8.5/11] bg-gray-100 rounded overflow-hidden shadow-sm">
-              {isLoading ? (
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <svg
-                    className="w-6 h-6 text-gray-400 animate-spin"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    />
-                  </svg>
-                </div>
-              ) : thumbnail ? (
-                <img
-                  src={thumbnail}
-                  alt={`Page ${pageNum}`}
-                  className="w-full h-full object-contain animate-fade-in"
-                />
-              ) : (
-                <div className="absolute inset-0 flex items-center justify-center text-gray-400 text-xs">
-                  Page {pageNum}
-                </div>
-              )}
-            </div>
+export default function ThumbnailsView() {
+  const numPages = useDocumentStore(s => s.numPages)
+  const current = useViewStore(s => s.currentPage)
+  const host = useRef<HTMLDivElement>(null)
+  const [top, setTop] = useState(0)
+  const [viewport, setViewport] = useState({ width: 240, height: 700 })
+  const size = Math.floor(Math.min(245, viewport.width * 0.78))
+  const row = size + 52
+  useLayoutEffect(() => {
+    const container = host.current!
+    const observer = new ResizeObserver(() => setViewport({ width: container.clientWidth, height: container.clientHeight }))
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [])
 
-            {/* Page number */}
-            <span
-              className={`
-                text-xs font-medium
-                ${isCurrent ? 'text-blue-600' : 'text-gray-600'}
-              `}
-            >
-              {pageNum}
-            </span>
-          </div>
-        )
-      })}
+  useLayoutEffect(() => {
+    const container = host.current!
+    const y = (current - 1) * row
+    if (y < container.scrollTop) container.scrollTop = y
+    if (y + row > container.scrollTop + container.clientHeight) container.scrollTop = y + row - container.clientHeight
+    setTop(container.scrollTop)
+  }, [current, row, viewport.height])
+
+  const start = Math.max(0, Math.floor(top / row) - 1)
+  const end = Math.min(numPages, Math.ceil((top + viewport.height) / row) + 1)
+  return (
+    <div ref={host} className="flex-1 overflow-y-auto" onScroll={e => setTop(e.currentTarget.scrollTop)}>
+      <div className="relative" style={{ height: row * numPages }}>
+        {Array.from({ length: end - start }, (_, i) => start + i + 1).map(number => (
+          <button key={number} aria-label={`Go to page ${number}`} aria-current={number === current ? 'page' : undefined}
+            className="absolute left-3 right-3 rounded-xl py-2 hover:bg-black/5 aria-[current]:bg-blue-100 aria-[current]:text-blue-800 text-xs text-gray-500 font-medium"
+            style={{ top: (number - 1) * row, height: row - 6 }}
+            onClick={() => useViewStore.getState().setPage(number)}>
+            <Preview number={number} size={size} />
+            <div className="mt-2">{number}</div>
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
-
-export default ThumbnailsView

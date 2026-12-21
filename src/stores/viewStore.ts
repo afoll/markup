@@ -1,54 +1,78 @@
 import { create } from 'zustand'
-import type { ViewStore, ZoomMode, ViewMode } from '../types'
+import type { ViewStore } from '../types'
 import { useDocumentStore } from './documentStore'
+
+function clampPage(page: number) {
+  return Math.max(1, Math.min(Math.round(page), useDocumentStore.getState().numPages))
+}
+
+// Read the first selected line before the editor takes focus. The displayed
+// page bounds include rotation, so the same fraction works on rotated PDFs.
+export function getSelectionPosition(): ViewStore['position'] | null {
+  const selection = window.getSelection()
+  if (!selection?.rangeCount || selection.isCollapsed) return null
+  const range = selection.getRangeAt(0)
+  for (const page of document.querySelectorAll<HTMLElement>('.pdf-page-container')) {
+    const layer = page.querySelector('.textLayer')
+    if (!layer || !range.intersectsNode(layer)) continue
+    const clipped = range.cloneRange()
+    if (!layer.contains(range.startContainer)) clipped.setStart(layer, 0)
+    if (!layer.contains(range.endContainer)) clipped.setEnd(layer, layer.childNodes.length)
+    if (!clipped.toString().trim()) continue
+    const line = Array.from(clipped.getClientRects()).find(rect => rect.width && rect.height)
+    const bounds = page.getBoundingClientRect()
+    if (line && bounds.height) {
+      return {
+        page: Number(page.dataset.page),
+        fraction: Math.max(0, Math.min(1, (line.top - bounds.top) / bounds.height)),
+      }
+    }
+  }
+  return null
+}
 
 export const useViewStore = create<ViewStore>((set, get) => ({
   currentPage: 1,
+  position: { page: 1, fraction: 0 },
   zoom: 100,
   zoomMode: 'fit-width',
   viewMode: 'continuous',
-  scrollTop: 0,
+  navigation: { page: 1 },
 
-  setPage: (page: number) => {
-    const { numPages } = useDocumentStore.getState()
-    const validPage = Math.max(1, Math.min(page, numPages))
-    set({ currentPage: validPage })
+  // Navigation requests are distinct from passive scroll tracking. Publish
+  // the destination immediately, before PDF.js measures an unvisited page.
+  goToPosition: (pageNumber, fraction) => {
+    if (!Number.isFinite(pageNumber)) return
+    const page = clampPage(pageNumber)
+    const position = { page, fraction: Number.isFinite(fraction) ? Math.max(0, Math.min(fraction, 1)) : 0 }
+    set({ currentPage: page, position, navigation: position })
+  },
+  goToRect: (pageNumber, rect) => {
+    if (!Number.isFinite(pageNumber)) return
+    const page = clampPage(pageNumber)
+    set({ currentPage: page, position: { page, fraction: 0 }, navigation: { page, rect } })
+  },
+  setPage: page => get().goToPosition(page, 0),
+
+  setZoom: (zoom, zoomMode = 'custom') => {
+    if (!Number.isFinite(zoom)) return
+    set({ zoom: Math.max(25, Math.min(zoom, 500)), zoomMode })
   },
 
-  setZoom: (zoom: number, mode: ZoomMode = 'custom') => {
-    const validZoom = Math.max(50, Math.min(zoom, 300))
-    set({ zoom: validZoom, zoomMode: mode })
-  },
-
-  setViewMode: (mode: ViewMode) => {
-    set({ viewMode: mode })
-  },
-
-  setScrollPosition: (top: number) => {
-    set({ scrollTop: top })
-  },
+  setViewMode: viewMode => set({ viewMode }),
 
   nextPage: () => {
-    const { currentPage } = get()
-    const { numPages } = useDocumentStore.getState()
-    if (currentPage < numPages) {
-      set({ currentPage: currentPage + 1 })
-    }
+    const { currentPage, viewMode, setPage } = get()
+    const next = viewMode === 'two-page' ? 2 * Math.ceil(currentPage / 2) + 1 : currentPage + 1
+    if (next <= useDocumentStore.getState().numPages) setPage(next)
   },
 
   previousPage: () => {
-    const { currentPage } = get()
-    if (currentPage > 1) {
-      set({ currentPage: currentPage - 1 })
-    }
+    const { currentPage, viewMode, setPage } = get()
+    const prev = viewMode === 'two-page' ? 2 * Math.ceil(currentPage / 2) - 3 : currentPage - 1
+    if (prev >= 1) setPage(prev)
   },
 
-  firstPage: () => {
-    set({ currentPage: 1 })
-  },
-
-  lastPage: () => {
-    const { numPages } = useDocumentStore.getState()
-    set({ currentPage: numPages })
-  },
+  firstPage: () => get().setPage(1),
+  lastPage: () => get().setPage(useDocumentStore.getState().numPages),
 }))

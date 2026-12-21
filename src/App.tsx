@@ -1,40 +1,93 @@
+import { useState } from 'react'
+import { AlertCircle, FileDown, LoaderCircle, X } from 'lucide-react'
 import Toolbar from './components/Toolbar/Toolbar'
 import PDFViewer from './components/PDFViewer/PDFViewer'
 import Sidebar from './components/Sidebar/Sidebar'
 import SearchBar from './components/SearchBar/SearchBar'
-import { useUIStore } from './stores/uiStore'
+import AnnotationMenu from './components/AnnotationMenu'
+import Welcome from './components/Welcome'
+import Dialogs from './components/Dialogs'
+import { useUIStore, showError } from './stores/uiStore'
 import { useSearchStore } from './stores/searchStore'
+import { useDocumentStore } from './stores/documentStore'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
+import { openDocument } from './lib/documentActions'
+import { saveAnnotations } from './lib/persistence'
+import { cancelRecognition, showRecognition, useRecognition } from './lib/recognition'
 
-function App() {
-  const { sidebarOpen } = useUIStore()
-  const { isActive: searchActive } = useSearchStore()
-
-  // Set up global keyboard shortcuts
-  useKeyboardShortcuts()
-
+function RecognitionProgress() {
+  const task = useRecognition(s => s.task)
+  if (!task) return null
   return (
-    <div className="flex flex-col h-screen bg-gray-50">
-      <Toolbar />
-
-      <div className="flex flex-1 overflow-hidden relative">
-        {sidebarOpen && (
-          <div className="animate-slide-in-right">
-            <Sidebar />
-          </div>
-        )}
-        <div className="flex-1 transition-all duration-300">
-          <PDFViewer />
-        </div>
+    <div className="fixed z-40 bottom-5 right-6 rounded-xl bg-white shadow-soft-lg border border-black/10 p-3 w-72">
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <span role="status">{task.label}</span>
+        {!task.saving && <button onClick={cancelRecognition} className="text-blue-700 text-[13px]">Cancel</button>}
       </div>
-
-      {searchActive && (
-        <div className="animate-fade-in">
-          <SearchBar />
-        </div>
-      )}
+      <progress aria-label={task.label} className="w-full h-1.5 mt-2 block accent-blue-600" value={task.progress} />
     </div>
   )
 }
 
-export default App
+export default function App() {
+  const { sidebarOpen, loading, saveError, error, menu, notice } = useUIStore()
+  const recognizing = useRecognition(s => !!s.task)
+  const searchActive = useSearchStore(s => s.isActive)
+  const pdf = useDocumentStore(s => s.pdfDocument)
+  const [dropping, setDropping] = useState(false)
+  useKeyboardShortcuts()
+
+  return (
+    <div className="flex flex-col h-screen select-none" onDragOver={event => {
+      if (!event.dataTransfer.types.includes('Files')) return
+      event.preventDefault()
+      setDropping(true)
+    }} onDragLeave={event => { if (!event.relatedTarget) setDropping(false) }}
+      onDrop={async event => {
+        event.preventDefault()
+        setDropping(false)
+        const file = event.dataTransfer.files[0]
+        if (!file) return
+        try {
+          if (!/\.pdf$/i.test(file.name)) throw Error('Choose a PDF file.')
+          await openDocument(await window.electronAPI!.pathForDroppedFile(file))
+        } catch (err) { showError(err) }
+      }}>
+      <div className="contents" {...(loading ? { inert: '' } : {})}>
+        {pdf ? (
+          <>
+            <Toolbar key={pdf.loadingTask.docId} />
+            <main className="flex flex-1 overflow-hidden">
+              {sidebarOpen && <Sidebar key={pdf.loadingTask.docId} />}
+              <PDFViewer />
+            </main>
+            {searchActive && <SearchBar onRecognize={showRecognition} recognizing={recognizing} />}
+            <RecognitionProgress />
+            {menu && <AnnotationMenu />}
+          </>
+        ) : <Welcome />}
+      </div>
+      {notice && !saveError && !error && <div role="status"
+        className="fixed z-40 bottom-6 left-1/2 -translate-x-1/2 rounded-lg bg-gray-800 text-white text-[13px] py-2 px-4 shadow-soft-lg animate-fade-in pointer-events-none">
+        {notice}
+      </div>}
+      {(saveError || error) && (
+        <div className="fixed z-50 bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-3 text-sm px-4 py-2 rounded-xl bg-white shadow-lg border border-black/10" role="alert">
+          <AlertCircle className="text-red-600 shrink-0" size={18} />
+          <span className="break-words min-w-0">{saveError ? `Changes not saved. ${saveError}` : error}</span>
+          {saveError ? <button className="primary" onClick={saveAnnotations}>Retry</button> :
+            <button className="tool" aria-label="Dismiss" onClick={() => useUIStore.setState({ error: null })}><X /></button>}
+        </div>
+      )}
+      {(dropping || loading) && (
+        <div className={`fixed inset-0 z-50 grid place-items-center bg-white/55 ${dropping ? 'pointer-events-none ring-4 ring-inset ring-blue-500' : ''}`}>
+          <div role="status" className="bg-white shadow-lg rounded-xl px-5 py-3 flex items-center gap-3 text-sm font-medium">
+            {loading ? <><LoaderCircle size={20} className="animate-spin" />Opening PDF…</> :
+              <><FileDown className="text-blue-600" />Drop to open PDF</>}
+          </div>
+        </div>
+      )}
+      <Dialogs />
+    </div>
+  )
+}
