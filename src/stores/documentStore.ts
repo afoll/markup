@@ -8,8 +8,7 @@ GlobalWorkerOptions.workerSrc = worker
 const resources = new URL(import.meta.env.DEV ? '/node_modules/pdfjs-dist/' : './', location.href)
 export const exportFontUrl = new URL('standard_fonts/LiberationSans-Regular.ttf', resources).href
 
-// Prepare a replacement off-screen. A corrupt file or cancelled password must
-// leave the existing PDF, reading position and annotations intact.
+// PDF.js must complete password validation before the tab joins the library.
 export async function readDocument(fileUrl: string, requestPassword: (retry: boolean) => Promise<string | null>) {
   const result = await window.electronAPI!.readPdfFile(fileUrl)
   if (!result.success) throw Error(result.error || 'Unable to read this file.')
@@ -59,15 +58,6 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
   numPages: 0,
   pageTexts: new Map(),
   pageDimensions: new Map(),
-
-  closeDocument: () => {
-    void get().pdfDocument?.destroy().catch(console.error)
-    set({
-      pdfDocument: null, fileUrl: null, fileName: null, numPages: 0,
-      fingerprint: null, recognized: new Set(), temporaryText: new Map(),
-      pageTexts: new Map(), pageDimensions: new Map(),
-    })
-  },
 
   getPageText: async pageNum => {
     const { pdfDocument, pageTexts, fingerprint, recognized, temporaryText } = get()

@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { FileText, FolderOpen, Keyboard } from 'lucide-react'
 import { showError, useUIStore } from '../stores/uiStore'
-import { chooseDocument, openDocument } from '../lib/documentActions'
+import { chooseDocument } from '../lib/documentActions'
 import { modifier } from '../hooks/useKeyboardShortcuts'
 
 export default function Welcome() {
   const [files, setFiles] = useState<RecentFile[]>([])
   useEffect(() => {
-    window.electronAPI?.getRecentFiles().then(setFiles).catch(showError)
+    const refresh = () => { window.electronAPI?.getRecentFiles().then(setFiles).catch(showError) }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
   }, [])
   return (
     <main className="flex flex-col h-full items-center justify-center bg-[#f7f8fa] gap-9">
@@ -32,7 +35,7 @@ export default function Welcome() {
           </div>
           <div className="overflow-y-auto">
             {files.map(file => (
-              <button key={file.path} title={file.path} onClick={() => openDocument(file.path)}
+              <button key={file.path} title={file.path} onClick={() => window.electronAPI!.openRecent(file.path).catch(showError)}
                 className="flex items-center w-full text-left rounded-lg gap-3 p-2.5 hover:bg-black/5 text-sm">
                 <FileText className="text-blue-600 shrink-0" size={18} />
                 <span className="truncate flex-1">{file.name}</span>

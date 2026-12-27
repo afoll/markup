@@ -6,6 +6,7 @@ import { join, toNamespacedPath } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { Library } from './database.ts'
+import { openLibrary, saveAnnotations } from '../main/annotations.ts'
 import { writeMarkdown, writeSearchablePdf } from '../main/exportFile.ts'
 import { makePDF } from '../../tests/long-document.mjs'
 
@@ -180,6 +181,81 @@ test('invalid stored rectangles roll back a path change', t => {
   } finally {
     library.close()
   }
+})
+
+test('edits in two windows merge additions and preserve a concurrent deletion', t => {
+  const library = new Library(':memory:')
+  t.after(() => library.close())
+  const { annotations: base } = openLibrary(library, pdf, original)
+  const first = saveAnnotations(library, original, { base, highlights: [highlight], bookmarks: [bookmark] })
+  const second = saveAnnotations(library, original, {
+    base, highlights: [{ ...highlight, id: 'h2' }], bookmarks: [{ ...bookmark, id: 'b' }],
+  })
+  assert.equal(second.revision, first.revision + 1)
+  assert.deepEqual(second.highlights.map(h => h.id), ['h', 'h2'])
+  assert.deepEqual(second.bookmarks.map(b => [b.id, b.order]), [['a', 0], ['b', 1]])
+
+  saveAnnotations(library, original, { base: second, highlights: [], bookmarks: [] })
+  const after = saveAnnotations(library, original, {
+    base: second,
+    highlights: [{ ...highlight, color: 'pink' }, { ...highlight, id: 'h3' }],
+    bookmarks: [...second.bookmarks, { ...bookmark, id: 'c' }],
+  })
+  assert.deepEqual(after.highlights.map(h => h.id), ['h3'])
+  assert.deepEqual(after.bookmarks.map(b => b.id), ['c'])
+  assert.deepEqual(openLibrary(library, pdf, original).annotations, after)
+})
+
+test('concurrent title, note and order changes keep their independent edits', t => {
+  const library = new Library(':memory:')
+  t.after(() => library.close())
+  const { annotations } = openLibrary(library, pdf, original)
+  const a = { ...bookmark, order: 0 }
+  const b = { ...bookmark, id: 'b', order: 1 }
+  const base = saveAnnotations(library, original, { base: annotations, bookmarks: [a, b] })
+  saveAnnotations(library, original, { base, bookmarks: [{ ...a, title: 'Introduction' }, b] })
+  const revised = saveAnnotations(library, original, {
+    base, bookmarks: [{ ...b, order: 0 }, { ...a, note: 'First sentence', order: 1 }],
+  })
+  assert.deepEqual(revised.bookmarks, [
+    { ...b, order: 0 }, { ...a, order: 1, title: 'Introduction', note: 'First sentence' },
+  ])
+  const third = saveAnnotations(library, original, { base, bookmarks: [{ ...a, note: 'Different note' }, b] })
+  assert.deepEqual(third.bookmarks.slice(0, 2), revised.bookmarks)
+  assert.equal(third.bookmarks[2].note, 'Different note')
+  assert.notEqual(third.bookmarks[2].id, a.id)
+})
+
+test('a failed combined save rolls back the revision and both types of annotation', t => {
+  const library = new Library(':memory:')
+  t.after(() => library.close())
+  const { annotations: base } = openLibrary(library, pdf, original)
+  const saved = saveAnnotations(library, original, { base, highlights: [highlight], bookmarks: [bookmark] })
+  assert.throws(() => saveAnnotations(library, original, {
+    base: saved, highlights: [], bookmarks: [{ ...bookmark, fraction: 2 }],
+  }), /Invalid page position/)
+  assert.deepEqual(library.readAnnotations(original), saved)
+  assert.throws(() => saveAnnotations(library, replacement, { base: saved, bookmarks: [] }), /not been opened/)
+})
+
+test('writers stay attached to their PDF when another view opens a copy or replaces the path', t => {
+  const library = new Library(':memory:')
+  t.after(() => library.close())
+  const { annotations: base } = openLibrary(library, pdf, original)
+  openLibrary(library, 'copy.pdf', original)
+  const first = saveAnnotations(library, original, { base, bookmarks: [bookmark] })
+  assert.deepEqual(library.loadBookmarks('copy.pdf'), [bookmark])
+  assert.deepEqual(library.loadBookmarks(pdf), [])
+  const other = openLibrary(library, 'copy.pdf', replacement)
+  library.savePageByHash(replacement, 4)
+  library.savePageByHash(original, 19, 0.2)
+  saveAnnotations(library, original, { base: first, highlights: [highlight] })
+  assert.deepEqual(library.getRecentFiles().map(r => [r.path, r.page]), [['copy.pdf', 4]])
+  assert.deepEqual(library.readAnnotations(replacement), other.annotations)
+  const reopened = openLibrary(library, 'renamed.pdf', original)
+  assert.deepEqual(reopened.position, { page: 19, fraction: 0.2 })
+  assert.deepEqual(reopened.annotations.highlights, [highlight])
+  assert.deepEqual(reopened.annotations.bookmarks, [bookmark])
 })
 
 test('Markdown export replaces an approved .md without modifying other files', async t => {

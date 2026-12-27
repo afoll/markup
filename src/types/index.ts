@@ -34,7 +34,6 @@ export interface DocumentStore {
   pageTexts: Map<number, TextContent>
   pageDimensions: Map<number, PageDimensions>
 
-  closeDocument: () => void
   getPageText: (pageNum: number) => Promise<TextContent>
   getPageDimensions: (pageNum: number) => Promise<PageDimensions>
 }

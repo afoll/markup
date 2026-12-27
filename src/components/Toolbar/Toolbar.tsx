@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from '
 import {
   Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File,
   FolderOpen, GalleryVertical, Highlighter, Keyboard, Minus, PanelLeft, PanelTop,
-  Plus, Search, X, FileDown, ScanText, Undo2, Redo2, FileSearch,
+  Plus, Search, X, FileDown, ScanText, Undo2, Redo2, FileSearch, SquareArrowOutUpRight, AppWindow, Columns2,
 } from 'lucide-react'
 import { useDocumentStore } from '../../stores/documentStore'
 import { useViewStore } from '../../stores/viewStore'
@@ -10,7 +10,8 @@ import { newBookmark, useUIStore } from '../../stores/uiStore'
 import { useHighlightStore, colors } from '../../stores/highlightStore'
 import { useBookmarkStore } from '../../stores/bookmarkStore'
 import { useSearchStore } from '../../stores/searchStore'
-import { chooseDocument, closeDocument, exportNotes } from '../../lib/documentActions'
+import { chooseDocument, exportNotes } from '../../lib/documentActions'
+import { closeTab, duplicateWindow, moveTabToWindow, useTabs, viewSideBySide } from '../../lib/tabs'
 import { useHistory, changeHistory } from '../../lib/history'
 import { showPdfExport, showRecognition, useRecognition } from '../../lib/recognition'
 import { modifier } from '../../hooks/useKeyboardShortcuts'
@@ -30,7 +31,7 @@ function Jump() {
   const currentPage = useViewStore(s => s.currentPage)
   const numPages = useDocumentStore(s => s.numPages)
   return (
-    <form className="flex items-center gap-2 text-[13px] tabular-nums" onSubmit={event => {
+    <form className="flex items-center gap-1 md:gap-2 text-[13px] tabular-nums" onSubmit={event => {
       event.preventDefault()
       const input = event.currentTarget.querySelector('input')!
       const page = Number(input.value)
@@ -43,7 +44,7 @@ function Jump() {
         onKeyDown={e => {
           if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur() }
         }} />
-      <span className="text-gray-500 mr-1">/ {numPages}</span>
+      <span className="text-gray-500 mr-1 whitespace-nowrap">/ {numPages}</span>
     </form>
   )
 }
@@ -88,9 +89,8 @@ function ZoomMenu({ close }: { close: () => void }) {
 }
 
 export default function Toolbar() {
-  const fileName = useDocumentStore(s => s.fileName)
+  const multipleTabs = useTabs(s => s.tabs.length > 1)
   const numPages = useDocumentStore(s => s.numPages)
-  const fileUrl = useDocumentStore(s => s.fileUrl)
   const currentPage = useViewStore(s => s.currentPage)
   const zoom = useViewStore(s => s.zoom)
   const viewMode = useViewStore(s => s.viewMode)
@@ -130,32 +130,33 @@ export default function Toolbar() {
     <>
       <div className="absolute top-0 inset-x-0 h-2 z-30" onMouseEnter={() => setPeek(true)} />
       <button className="tool absolute right-5 top-3 z-30 bg-white shadow-soft opacity-60 hover:opacity-100"
-        aria-label="Show toolbar" title={`Show toolbar (${modifier}+T)`}
+        aria-label="Show toolbar" title={`Show toolbar (${modifier}+Shift+T)`}
         onClick={() => useUIStore.setState({ toolbarVisible: true })}><PanelTop /></button>
     </>
   )
 
   return (
     <header onMouseLeave={() => { if (!menu) setPeek(false) }}
-      className={`${toolbarVisible ? 'relative' : 'absolute inset-x-0 top-0 animate-fade-in'} z-[45] bg-white h-[54px] flex shrink-0 items-center px-3 gap-1 border-b border-black/10 shadow-toolbar`}>
+      className={`${toolbarVisible ? 'relative' : 'absolute inset-x-0 top-0 animate-fade-in'} reader-toolbar z-[45] bg-white h-[54px] flex shrink-0 items-center px-1 md:px-3 md:gap-1 border-b border-black/10 shadow-toolbar`}>
       <Tool label="Toggle sidebar" aria-expanded={sidebarOpen} shortcut={'\\'} onClick={toggleSidebar}><PanelLeft /></Tool>
       <Tool label="Open PDF" shortcut="O" onClick={chooseDocument}><FolderOpen /></Tool>
-      <span className="truncate px-2 font-medium text-[13px] flex-1 min-w-0" title={fileUrl || ''}>{fileName}</span>
-      {(isDirty || bookmarkDirty) && <span className="text-xs text-gray-500" role="status">{saveError ? 'Unsaved' : 'Saving…'}</span>}
-      <div className="flex items-center gap-1">
+      <div className="flex-1 min-w-0">
+        {(isDirty || bookmarkDirty) && <span className="max-md:sr-only ml-2 text-xs text-gray-500" role="status">{saveError ? 'Unsaved' : 'Saving…'}</span>}
+      </div>
+      <div className="flex items-center md:gap-1">
         <Tool label="Previous page" disabled={currentPage <= spread} onClick={previousPage}><ChevronLeft /></Tool>
         <Jump />
         <Tool label="Next page" onClick={nextPage} disabled={Math.ceil(currentPage / spread) >= Math.ceil(numPages / spread)}><ChevronRight /></Tool>
       </div>
-      <i className="divider" />
-      <Tool label="Zoom out" shortcut="−" disabled={zoom <= 25} onClick={() => setZoom(zoom - 10)}><Minus /></Tool>
+      <i className="divider hidden sm:block" />
+      <Tool label="Zoom out" className="tool hidden sm:inline-flex" shortcut="−" disabled={zoom <= 25} onClick={() => setZoom(zoom - 10)}><Minus /></Tool>
       <div className="relative" data-popover="zoom">
-        <Tool label="Zoom" className="tool !w-[76px] gap-1 text-[13px] tabular-nums" aria-expanded={menu === 'zoom'} onClick={() => toggle('zoom')}>
+        <Tool label="Zoom" className="tool !w-16 md:!w-[76px] gap-1 text-[13px] tabular-nums" aria-expanded={menu === 'zoom'} onClick={() => toggle('zoom')}>
           {Math.round(zoom)}% <ChevronDown className="!w-3" />
         </Tool>
         {menu === 'zoom' && <ZoomMenu close={close} />}
       </div>
-      <Tool label="Zoom in" shortcut="+" disabled={zoom >= 500} onClick={() => setZoom(zoom + 10)}><Plus /></Tool>
+      <Tool label="Zoom in" className="tool hidden sm:inline-flex" shortcut="+" disabled={zoom >= 500} onClick={() => setZoom(zoom + 10)}><Plus /></Tool>
       <div className="relative" data-popover="layout">
         <Tool label="Page layout" aria-expanded={menu === 'layout'} onClick={() => toggle('layout')}><Layout /></Tool>
         {menu === 'layout' && <div className="popover top-full mt-2 right-0 w-44">
@@ -165,8 +166,8 @@ export default function Toolbar() {
           ))}
         </div>}
       </div>
-      <div className="flex-1 max-w-[15vw] min-w-0" />
-      <i className="divider" />
+      <div className="flex-1 min-w-0" />
+      <i className="divider hidden sm:block" />
       <div className="flex items-center relative" data-popover="colors">
         <Tool label="Highlight mode" shortcut="H" aria-pressed={highlightMode}
           onMouseDown={e => e.preventDefault()} onClick={() => { if (!highlightSelection()) setHighlightMode(!highlightMode); close() }}>
@@ -186,7 +187,11 @@ export default function Toolbar() {
       <Tool label="Find in document" shortcut="F" aria-pressed={isActive} onClick={openSearch}><Search /></Tool>
       <div className="relative" data-popover="more">
         <Tool label="More options" aria-expanded={menu === 'more'} onClick={() => toggle('more')}><Ellipsis /></Tool>
-        {menu === 'more' && <div className="popover top-full mt-2 right-0 w-60" onClick={close}>
+        {menu === 'more' && <div className="popover top-full mt-2 right-0 w-72 max-h-[calc(100vh-7rem)] overflow-y-auto" onClick={close}>
+          <button className="menu-item" onClick={duplicateWindow}><SquareArrowOutUpRight />Open in new window<kbd className="ml-auto">{modifier}+Shift+N</kbd></button>
+          <button className="menu-item" onClick={viewSideBySide}><Columns2 />View side by side</button>
+          {multipleTabs && <button className="menu-item" onClick={moveTabToWindow}><AppWindow />Move tab to new window</button>}
+          <hr />
           <button className="menu-item" onClick={exportNotes}><FileDown />Export notes…<kbd className="ml-auto">{modifier}+E</kbd></button>
           <button className="menu-item" disabled={recognizing} onClick={showRecognition}><ScanText />Recognize text…</button>
           <button className="menu-item" disabled={recognizing} onClick={showPdfExport}><FileSearch />Save searchable PDF…</button>
@@ -197,10 +202,10 @@ export default function Toolbar() {
           <button className="menu-item" onClick={() => {
             setPeek(false)
             useUIStore.setState({ toolbarVisible: !toolbarVisible })
-          }}><PanelTop />{toolbarVisible ? 'Auto-hide toolbar' : 'Keep toolbar visible'}</button>
+          }}><PanelTop />{toolbarVisible ? 'Auto-hide toolbar' : 'Keep toolbar visible'}<kbd className="ml-auto">{modifier}+Shift+T</kbd></button>
           <button className="menu-item" onClick={() => useUIStore.setState({ shortcuts: true })}><Keyboard />Keyboard shortcuts</button>
           <hr />
-          <button className="menu-item" onClick={closeDocument}><X />Close PDF</button>
+          <button className="menu-item" onClick={() => closeTab()}><X />Close tab<kbd className="ml-auto">{modifier}+W</kbd></button>
         </div>}
       </div>
     </header>

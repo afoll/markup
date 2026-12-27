@@ -1,11 +1,29 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ElectronAPI } from '../api'
 
+function listen<T extends unknown[]>(channel: string, callback: (...args: T) => void) {
+  const listener = (_event: Electron.IpcRendererEvent, ...args: T) => callback(...args)
+  ipcRenderer.on(channel, listener)
+  return () => ipcRenderer.removeListener(channel, listener)
+}
+
 // Only pass values across the bridge, never an IPC event or caller-supplied
 // channel. In particular, only a real, disk-backed File can grant drop access.
 const api: ElectronAPI = {
   openFileDialog: () => ipcRenderer.invoke('open-file-dialog'),
-  pathForDroppedFile: async file => ipcRenderer.invoke('dropped-file', webUtils.getPathForFile(file)),
+  openDroppedFiles: async files => ipcRenderer.invoke('dropped-files', files.map(file => webUtils.getPathForFile(file))),
+  openRecent: path => ipcRenderer.invoke('open-recent', path),
+  newTab: () => ipcRenderer.invoke('new-tab'),
+  selectTab: id => ipcRenderer.invoke('select-tab', id),
+  closeTab: id => ipcRenderer.invoke('close-tab', id),
+  newWindow: () => ipcRenderer.invoke('new-window'),
+  duplicateWindow: (position, sideBySide) => ipcRenderer.invoke('duplicate-window', position, sideBySide),
+  moveTabToWindow: () => ipcRenderer.invoke('move-tab'),
+  onTabsChanged(callback) {
+    const unsubscribe = listen('tabs-changed', callback)
+    ipcRenderer.send('tabs-listening')
+    return unsubscribe
+  },
   readPdfFile: path => ipcRenderer.invoke('read-pdf-file', path),
   exportMarkdown: (path, content) => ipcRenderer.invoke('export-markdown', path, content),
   exportSearchablePdf: (path, data) => ipcRenderer.invoke('export-searchable-pdf', path, data),
@@ -37,15 +55,14 @@ const api: ElectronAPI = {
     }
   },
 
-  saveHighlights: (path, highlights) => ipcRenderer.invoke('save-highlights', path, highlights),
-  loadHighlights: path => ipcRenderer.invoke('load-highlights', path),
-  saveBookmarks: (path, bookmarks) => ipcRenderer.invoke('save-bookmarks', path, bookmarks),
-  loadBookmarks: path => ipcRenderer.invoke('load-bookmarks', path),
+  cancelOpen: () => ipcRenderer.invoke('cancel-open'),
+  openLibrary: path => ipcRenderer.invoke('open-library', path),
+  saveAnnotations: (path, changes) => ipcRenderer.invoke('save-annotations', path, changes),
+  onAnnotations: callback => listen('annotations', callback),
   getPreferences: () => ipcRenderer.invoke('get-preferences'),
   savePreferences: preferences => ipcRenderer.invoke('save-preferences', preferences),
   getRecentFiles: () => ipcRenderer.invoke('get-recent-files'),
   clearRecentFiles: () => ipcRenderer.invoke('clear-recent-files'),
-  getSavedPosition: path => ipcRenderer.invoke('get-saved-position', path),
   savePage: (path, page, fraction) => ipcRenderer.invoke('save-page', path, page, fraction),
 }
 

@@ -1,9 +1,11 @@
-import { useUIStore, showError } from '../stores/uiStore'
+import { useUIStore, showError, notify } from '../stores/uiStore'
 import { useViewStore } from '../stores/viewStore'
 import { useDocumentStore } from '../stores/documentStore'
 import { colors, useHighlightStore } from '../stores/highlightStore'
 import { useBookmarkStore } from '../stores/bookmarkStore'
 import type { HighlightColor } from '../types'
+import type { Annotations } from '../../electron/api'
+import { clearHistory } from './history'
 
 function preferences() {
   const { sidebarOpen, sidebarTab, sidebarWidth, toolbarVisible } = useUIStore.getState()
@@ -35,28 +37,65 @@ export async function restorePreferences() {
   }
 }
 
-// Serialise snapshots. An edit made during a write leaves a new Map in the
-// store, so the old acknowledgement cannot mark the newer revision as saved.
+// Each renderer owns one view. Keep the snapshot behind its unsaved edits
+// separate from notifications arriving from other views of this PDF.
+let base: Annotations | undefined
+let pending: Annotations | undefined
+
+export function restoreAnnotations(snapshot: Annotations) {
+  // A sibling can save immediately after the main process opens this tab,
+  // before the openLibrary promise has returned its initial snapshot.
+  if (pending && pending.revision > snapshot.revision) snapshot = pending
+  base = snapshot
+  pending = undefined
+  useHighlightStore.getState().replaceHighlights(snapshot.highlights)
+  useBookmarkStore.getState().replaceBookmarks(snapshot.bookmarks)
+}
+
+function dirty() {
+  return useHighlightStore.getState().isDirty || useBookmarkStore.getState().isDirty
+}
+
+function applyPending() {
+  if (!pending || dirty() || useUIStore.getState().editor) return
+  const { highlightMode } = useHighlightStore.getState()
+  clearHistory()
+  useUIStore.setState({ menu: null })
+  restoreAnnotations(pending)
+  useHighlightStore.setState({ highlightMode })
+}
+
+// An edit made during a write leaves a new Map in the store. An older
+// acknowledgement may advance the baseline but cannot clear the newer edit.
 let saving: Promise<boolean> | null = null
 async function saveChanges() {
   const path = useDocumentStore.getState().fileUrl
   if (!path) return true
-  const api = window.electronAPI!
   try {
-    while (useHighlightStore.getState().isDirty || useBookmarkStore.getState().isDirty) {
+    while (dirty()) {
+      if (!base) throw Error('The document is not ready to save.')
       const h = useHighlightStore.getState()
       const b = useBookmarkStore.getState()
-      if (h.isDirty) {
-        const result = await api.saveHighlights(path, [...h.highlights.values()])
-        if (!result.success) throw Error(result.error || 'Could not save highlights.')
-        if (h.highlights === useHighlightStore.getState().highlights) useHighlightStore.setState({ isDirty: false })
+      const highlights = h.isDirty ? [...h.highlights.values()] : undefined
+      const bookmarks = b.isDirty ? [...b.bookmarks.values()] : undefined
+      const saved = await window.electronAPI!.saveAnnotations(path, { base, highlights, bookmarks })
+      if (!pending && saved.revision === base.revision + 1) {
+        base = saved
+      } else {
+        // The stores don't yet include sibling edits. Diff further writes
+        // against the submitted data until the entire local queue drains.
+        base = {
+          revision: base.revision,
+          highlights: highlights ?? base.highlights,
+          bookmarks: bookmarks ?? base.bookmarks,
+        }
+        if (!pending || saved.revision > pending.revision) pending = saved
       }
-      if (b.isDirty) {
-        const result = await api.saveBookmarks(path, [...b.bookmarks.values()])
-        if (!result.success) throw Error(result.error || 'Could not save bookmarks.')
-        if (b.bookmarks === useBookmarkStore.getState().bookmarks) useBookmarkStore.setState({ isDirty: false })
-      }
+      if (h.isDirty && h.highlights === useHighlightStore.getState().highlights) useHighlightStore.setState({ isDirty: false })
+      if (b.isDirty && b.bookmarks === useBookmarkStore.getState().bookmarks) useBookmarkStore.setState({ isDirty: false })
     }
+    if (pending && !useUIStore.getState().editor) notify('Merged changes from another view. Review your annotations.')
+    applyPending()
     useUIStore.setState({ saveError: null })
     return true
   } catch (err) {
@@ -71,7 +110,8 @@ export function saveAnnotations(): Promise<boolean> {
 }
 
 let timer: number | undefined
-let lastPrefs = ''
+type Preferences = ReturnType<typeof preferences>
+let lastPrefs: Partial<Preferences> = {}
 let lastPage = ''
 export async function savePosition() {
   clearTimeout(timer)
@@ -80,15 +120,24 @@ export async function savePosition() {
   const { page, fraction } = useViewStore.getState().position
   const currentPage = JSON.stringify([path, page, fraction])
   const prefs = preferences()
-  const currentPrefs = JSON.stringify(prefs)
   try {
     if (path && currentPage !== lastPage) {
       await api.savePage(path, page, fraction)
       lastPage = currentPage
     }
-    if (lastPrefs !== currentPrefs) {
-      if (!(await api.savePreferences(prefs))) throw Error('Could not save reading preferences.')
-      lastPrefs = currentPrefs
+    // A change in one view should not overwrite unrelated settings last
+    // changed in another. Zoom and its mode are one logical preference.
+    const changed: Record<string, unknown> = {}
+    for (const key of Object.keys(prefs) as (keyof Preferences)[]) {
+      if (prefs[key] !== lastPrefs[key]) changed[key] = prefs[key]
+    }
+    if ('zoom' in changed || 'zoomMode' in changed) {
+      changed.zoom = prefs.zoom
+      changed.zoomMode = prefs.zoomMode
+    }
+    if (Object.keys(changed).length) {
+      if (!(await api.savePreferences(changed))) throw Error('Could not save reading preferences.')
+      lastPrefs = prefs
     }
   } catch (error) {
     showError(error)
@@ -96,13 +145,20 @@ export async function savePosition() {
 }
 
 export function watchChanges() {
-  lastPrefs = JSON.stringify(preferences())
+  lastPrefs = preferences()
+  window.electronAPI!.onAnnotations((path, snapshot) => {
+    if (base && path !== useDocumentStore.getState().fileUrl) return
+    if (snapshot.revision <= (pending?.revision ?? base?.revision ?? -1)) return
+    pending = snapshot
+    if (base) applyPending()
+  })
   const schedule = () => {
     clearTimeout(timer)
     timer = window.setTimeout(savePosition, 300)
   }
   useDocumentStore.subscribe((s, prev) => {
     if (s.pdfDocument !== prev.pdfDocument) {
+      if (!s.pdfDocument) base = pending = undefined
       lastPage = ''
       schedule()
     }
@@ -111,6 +167,7 @@ export function watchChanges() {
     if (s.position !== prev.position || s.zoom !== prev.zoom || s.zoomMode !== prev.zoomMode || s.viewMode !== prev.viewMode) schedule()
   })
   useUIStore.subscribe((s, prev) => {
+    if (prev.editor && !s.editor) applyPending()
     if (s.sidebarTab !== prev.sidebarTab || s.sidebarWidth !== prev.sidebarWidth ||
       s.sidebarOpen !== prev.sidebarOpen || s.toolbarVisible !== prev.toolbarVisible) schedule()
   })

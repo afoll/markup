@@ -31,11 +31,39 @@ export interface RecentFile {
   page: number
 }
 
-type Result = { success: boolean; error?: string }
+export interface Annotations {
+  revision: number
+  highlights: HighlightRecord[]
+  bookmarks: BookmarkRecord[]
+}
+
+export type AnnotationChanges = {
+  base: Annotations
+  highlights?: HighlightRecord[]
+  bookmarks?: BookmarkRecord[]
+}
+
+export interface WindowTabs {
+  tabs: { id: number; path: string | null; title: string }[]
+  activeId: number
+}
+
+export interface ReadingPosition {
+  page: number
+  fraction: number
+}
 
 export interface ElectronAPI {
-  openFileDialog(): Promise<string | null>
-  pathForDroppedFile(file: File): Promise<string>
+  openFileDialog(): Promise<void>
+  openDroppedFiles(files: File[]): Promise<void>
+  openRecent(path: string): Promise<void>
+  onTabsChanged(callback: (tabs: WindowTabs) => void): () => void
+  newTab(): Promise<void>
+  selectTab(id: number): Promise<void>
+  closeTab(id: number): Promise<void>
+  newWindow(): Promise<void>
+  duplicateWindow(position: ReadingPosition, sideBySide: boolean): Promise<void>
+  moveTabToWindow(): Promise<void>
   onOpenFile(callback: (path: string) => void): () => void
   onCloseRequested(callback: () => Promise<boolean>): () => void
   readPdfFile(filePath: string): Promise<
@@ -44,14 +72,13 @@ export interface ElectronAPI {
   >
   exportMarkdown(filePath: string, content: string): Promise<boolean>
   exportSearchablePdf(filePath: string, data: Uint8Array): Promise<boolean>
-  saveHighlights(filePath: string, highlights: HighlightRecord[]): Promise<Result>
-  loadHighlights(filePath: string): Promise<Result & { highlights: HighlightRecord[] }>
-  saveBookmarks(filePath: string, bookmarks: BookmarkRecord[]): Promise<Result>
-  loadBookmarks(filePath: string): Promise<Result & { bookmarks: BookmarkRecord[] }>
+  cancelOpen(): Promise<void>
+  openLibrary(path: string): Promise<{ annotations: Annotations; position: ReadingPosition }>
+  saveAnnotations(path: string, changes: AnnotationChanges): Promise<Annotations>
+  onAnnotations(callback: (path: string, annotations: Annotations) => void): () => void
   getPreferences(): Promise<Record<string, unknown>>
   savePreferences(preferences: Record<string, unknown>): Promise<boolean>
   getRecentFiles(): Promise<RecentFile[]>
   clearRecentFiles(): Promise<void>
-  getSavedPosition(filePath: string): Promise<{ page: number; fraction: number }>
   savePage(filePath: string, page: number, fraction?: number): Promise<void>
 }

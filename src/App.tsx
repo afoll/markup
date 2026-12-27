@@ -11,7 +11,8 @@ import { useUIStore, showError } from './stores/uiStore'
 import { useSearchStore } from './stores/searchStore'
 import { useDocumentStore } from './stores/documentStore'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
-import { openDocument } from './lib/documentActions'
+import TabBar from './components/TabBar'
+import { openDroppedFiles } from './lib/documentActions'
 import { saveAnnotations } from './lib/persistence'
 import { cancelRecognition, showRecognition, useRecognition } from './lib/recognition'
 
@@ -34,6 +35,7 @@ export default function App() {
   const recognizing = useRecognition(s => !!s.task)
   const searchActive = useSearchStore(s => s.isActive)
   const pdf = useDocumentStore(s => s.pdfDocument)
+  const fileName = useDocumentStore(s => s.fileName)
   const [dropping, setDropping] = useState(false)
   useKeyboardShortcuts()
 
@@ -46,14 +48,11 @@ export default function App() {
       onDrop={async event => {
         event.preventDefault()
         setDropping(false)
-        const file = event.dataTransfer.files[0]
-        if (!file) return
-        try {
-          if (!/\.pdf$/i.test(file.name)) throw Error('Choose a PDF file.')
-          await openDocument(await window.electronAPI!.pathForDroppedFile(file))
-        } catch (err) { showError(err) }
+        await openDroppedFiles(Array.from(event.dataTransfer.files)).catch(showError)
       }}>
-      <div className="contents" {...(loading ? { inert: '' } : {})}>
+      <TabBar />
+      <div id="reader-panel" role="tabpanel" aria-label={fileName || 'New tab'}
+        className="relative flex flex-col flex-1 min-h-0" {...(loading ? { inert: '' } : {})}>
         {pdf ? (
           <>
             <Toolbar key={pdf.loadingTask.docId} />
@@ -80,10 +79,10 @@ export default function App() {
         </div>
       )}
       {(dropping || loading) && (
-        <div className={`fixed inset-0 z-50 grid place-items-center bg-white/55 ${dropping ? 'pointer-events-none ring-4 ring-inset ring-blue-500' : ''}`}>
+        <div className={`fixed inset-x-0 bottom-0 z-50 grid place-items-center bg-white/55 ${dropping ? 'top-0 pointer-events-none ring-4 ring-inset ring-blue-500' : 'top-[42px]'}`}>
           <div role="status" className="bg-white shadow-lg rounded-xl px-5 py-3 flex items-center gap-3 text-sm font-medium">
             {loading ? <><LoaderCircle size={20} className="animate-spin" />Opening PDF…</> :
-              <><FileDown className="text-blue-600" />Drop to open PDF</>}
+              <><FileDown className="text-blue-600" />Drop to open PDFs</>}
           </div>
         </div>
       )}

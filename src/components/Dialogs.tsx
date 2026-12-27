@@ -28,10 +28,12 @@ function Dialog({ title, close, children }: { title: string, close: () => void, 
 }
 
 const shortcuts: [string, string, boolean?][] = [
-  ['Open PDF', 'O'], ['Close PDF', 'W'], ['Find in document', 'F'],
+  ['Open PDF', 'O'], ['New tab', 'T'], ['Close tab', 'W'],
+  ['Next tab', 'Tab'], ['Previous tab', 'Shift + Tab'],
+  ['New window', 'N'], ['Open in new window', 'Shift + N'], ['Find in document', 'F'],
   ['Select current match in Find', 'Enter'], ['Highlight selection or toggle mode', 'H'], ['Add bookmark', 'B'],
   ['Show highlights', 'Shift + H'], ['Show bookmarks', 'Shift + B'],
-  ['Toggle sidebar', '\\'], ['Toggle toolbar', 'T'], ['Save annotations', 'S'],
+  ['Toggle sidebar', '\\'], ['Toggle toolbar', 'Shift + T'], ['Save annotations', 'S'],
   ['Zoom in / out', '+ / −'], ['Actual size', '0'], ['Fit width / page / height', '1 / 2 / 3'],
   ['Export notes', 'E'], ['Undo', 'Z'], ['Redo', 'Shift + Z'],
   ['Previous / next page', '← / →', true], ['First / last page', 'Home / End', true],
@@ -160,7 +162,7 @@ export default function Dialogs() {
   }
   if (showShortcuts) return (
     <Dialog key="shortcuts" title="Keyboard shortcuts" close={() => useUIStore.setState({ shortcuts: false })}>
-      <dl className="text-[13px]">
+      <dl className="text-[13px] max-h-[calc(100vh-9rem)] overflow-y-auto pr-1">
         {shortcuts.map(([label, key, plain]) => (
           <div key={label} className="flex justify-between items-center py-1.5 border-t border-gray-100">
             <dt>{label}</dt><dd><kbd>{!plain && modifier + ' + '}{key}</kbd></dd>

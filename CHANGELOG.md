@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Open multiple PDFs in tabs and move a tab into its own window. Use Ctrl+T for a new tab and Ctrl+Shift+T to toggle the toolbar.
+- Read two passages of the same PDF in independent windows. Choose **View side by side** to arrange them automatically or press Ctrl+Shift+N to open the second view.
+- Share annotations between views while keeping each view's scroll position, search and zoom independent. The first open view sets the saved reading position.
+
 ## 1.2.1
 
 - Development and preview use their own profile to keep local edits separate from an installed library.

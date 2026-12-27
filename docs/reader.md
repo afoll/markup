@@ -4,7 +4,19 @@
 
 ## Open a document
 
-Choose **Open PDF**, drop a file into the window, or pass a PDF path to Markup on the command line. The reader remembers where you stopped within a page and shows up to eight recent files. **Clear list** hides the history. It leaves paths, fingerprints, annotations and reading positions in the local library.
+Choose **Open PDF**, drop one or more PDFs into the window, or pass PDF paths on the command line. Each document opens in a tab. Reopening a file in the same window selects its existing tab. The reader remembers where you stopped within a page and shows up to eight recent files. **Clear list** hides the history. It leaves paths, fingerprints, annotations and reading positions in the local library.
+
+## Tabs and windows
+
+- Select a tab or press **Ctrl+Tab** to switch documents. Each tab keeps its own page, zoom, layout, sidebar and search. The **+** button opens a blank tab.
+- Press **Ctrl+N** for an empty window. To move the current document out of a group of tabs, choose **⋯ → Move tab to new window**.
+- To read endnotes alongside the main text, choose **⋯ → View side by side**. Markup opens the same PDF at your current passage and arranges the two windows on the same display when there is room. Jump to the notes in the second window. The first stays in place.
+- To position the windows yourself, choose **Open in new window** or press **Ctrl+Shift+N**. You can move the second window to another monitor. A password-protected PDF asks for its password again.
+- Closing a tab leaves the others open. Closing the last PDF returns to the start screen. Closing the window saves and closes all its tabs.
+
+The first open view of a PDF controls the saved reading position. When you close that view, scrolling in the oldest remaining view updates the saved position. Changes to highlights, bookmarks and notes appear in other views of the same document. An incoming edit resets the receiving view's undo history. If two windows change the same bookmark text differently at once, Markup keeps both versions.
+
+## Reading and annotating
 
 - Use **Page layout** to switch between continuous scrolling, single pages and two-page spreads. Click the zoom percentage for fit options, presets or a custom value from 25% to 500%.
 - Select text and choose a color. For repeated highlights, turn on the highlighter before selecting text. Click a highlight to recolor, copy or delete it.
@@ -12,7 +24,7 @@ Choose **Open PDF**, drop a file into the window, or pass a PDF path to Markup o
 - Press **Ctrl+B** to bookmark your reading position. Select a passage first to bookmark that passage and use its text as a suggested title. Add a note if you like. Drag bookmarks to change their order, or use the move buttons.
 - Open the sidebar to jump by thumbnail, filter highlights by color or search your saved text and notes. Drag its right edge to resize.
 - Press **Ctrl+E** to save a Markdown file with your bookmarks in sidebar order, notes and highlighted passages grouped by page. Sending someone the PDF alone leaves out your notes.
-- Use **More options** to auto-hide the toolbar. Move the pointer to the top edge to reveal it or press **Ctrl+T** to pin it again.
+- Use **More options** to auto-hide the toolbar. Move the pointer just below the tabs to reveal it or press **Ctrl+Shift+T** to pin it again.
 
 ## Search a scan
 
@@ -36,7 +48,11 @@ Use Command in place of Ctrl on macOS where the operating system permits.
 
 | Action | Keys |
 | --- | --- |
-| Open or close a PDF | Ctrl+O or Ctrl+W |
+| Open one or more PDFs | Ctrl+O |
+| New tab or close tab | Ctrl+T or Ctrl+W |
+| Next or previous tab | Ctrl+Tab or Ctrl+Shift+Tab |
+| New window | Ctrl+N |
+| Open this PDF in another window | Ctrl+Shift+N |
 | Find | Ctrl+F |
 | Next or previous match in Find | Enter or Shift+Enter |
 | Select the current match and close Find | Ctrl+Enter |
@@ -44,7 +60,7 @@ Use Command in place of Ctrl on macOS where the operating system permits.
 | Add a bookmark | Ctrl+B |
 | Open highlights or bookmarks | Ctrl+Shift+H or Ctrl+Shift+B |
 | Toggle sidebar | `Ctrl+\` |
-| Toggle toolbar | Ctrl+T |
+| Toggle toolbar | Ctrl+Shift+T |
 | Undo or redo an annotation edit | Ctrl+Z to undo, Ctrl+Shift+Z or Ctrl+Y to redo |
 | Save pending annotations | Ctrl+S |
 | Export notes to Markdown | Ctrl+E |
@@ -62,4 +78,4 @@ Markup automatically saves highlights, bookmarks, preferences and reading positi
 
 Markup matches documents by their file contents. Identical copies share annotations and reading progress, even after a move or rename. A revised PDF with different bytes gets its own record. Undo and redo cover the last 50 annotation edits while a document is open.
 
-The reader opens one local file at a time, up to 500 MB. It does not edit PDFs or sync files to the cloud. The ZIP build uses the same local profile as the installed app.
+The size limit is 500 MB per PDF. Each open tab uses memory, including a second view of the same file. Markup does not edit the source PDF or sync files to the cloud. The ZIP build uses the same local profile as the installed app.

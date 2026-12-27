@@ -37,10 +37,7 @@ function record(edit: Edit) {
 
 export function watchHistory() {
   useDocumentStore.subscribe((s, prev) => {
-    if (s.pdfDocument !== prev.pdfDocument) {
-      past.length = future.length = 0
-      update()
-    }
+    if (s.pdfDocument !== prev.pdfDocument) clearHistory()
   })
   useHighlightStore.subscribe((s, { highlights, highlightsByPage }) => {
     if (s.isDirty && s.highlights !== highlights) record({ highlights, highlightsByPage })
@@ -48,6 +45,13 @@ export function watchHistory() {
   useBookmarkStore.subscribe((s, { bookmarks, bookmarksByPage }) => {
     if (s.isDirty && s.bookmarks !== bookmarks) record({ bookmarks, bookmarksByPage })
   })
+}
+
+// A whole-map undo must never restore a sibling view's deleted annotations
+// or overwrite its recent edits.
+export function clearHistory() {
+  past.length = future.length = 0
+  update()
 }
 
 export function changeHistory(redo: boolean) {

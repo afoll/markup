@@ -3,9 +3,11 @@
 [![CI](https://github.com/afoll/markup/actions/workflows/ci.yml/badge.svg)](https://github.com/afoll/markup/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Markup is a desktop PDF reader for working through long documents. Find a passage, highlight it, add a bookmark and export your notes as Markdown. For scanned documents, run English OCR offline and save a searchable copy you can open in another reader.
+Markup is a desktop PDF reader for working through long documents. Open several PDFs in tabs or keep a book and its endnotes side by side. Highlight a passage, bookmark it and export your notes as Markdown. For scanned documents, run English OCR offline and save a searchable copy you can open in another reader.
 
-![Markup showing a selected passage and five highlight colors in a sample gardening guide](docs/reader.png)
+**[Download Markup for Windows x64](https://github.com/afoll/markup/releases/latest)** · Choose the installer or extract the portable ZIP and run `Markup.exe`. Both builds are unsigned and use the same local library.
+
+![Markup with three PDF tabs and a selected passage in a sample gardening guide](docs/reader.png)
 
 [Reader guide and shortcuts](docs/reader.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Privacy and security](SECURITY.md)
 
@@ -24,6 +26,8 @@ The first run may download Electron. Drag a PDF into the window or press **Ctrl+
 
 ## Reading and annotation
 
+- Open several PDFs with **Ctrl+O** or drag them into the reader. Use **Ctrl+Tab** to switch tabs without losing your place.
+- Choose **⋯ → View side by side** to see two parts of the same PDF. Each window scrolls and zooms independently. Both share bookmarks, notes and highlights.
 - Switch between continuous scrolling, single pages and two-page spreads. Only nearby pages and thumbnails are rendered.
 - Use **Ctrl+F** to find text. Press **Ctrl+Enter** to select a result, then **Ctrl+H** to highlight it or **Ctrl+B** to bookmark the passage.
 - Press **Ctrl+E** to export highlights and bookmark notes. Markup saves annotations locally and leaves the original PDF unchanged.
@@ -31,7 +35,7 @@ The first run may download Electron. Drag a PDF into the window or press **Ctrl+
 
 ## Files and privacy
 
-Open one local PDF at a time, up to 500 MB. Text recognition runs on the device. Identical copies share annotations, even after a move or rename. Revised files have separate records. Searchable PDF export requires an unsigned, unencrypted document.
+Each local PDF can be up to 500 MB. Text recognition runs on the device. Identical copies share annotations, even after a move or rename. Revised files have separate records. Searchable PDF export requires an unsigned, unencrypted document.
 
 Markup keeps paths, highlights and notes in a local SQLite database, including passages from protected files. Recognized text is cached locally by default for documents that open without a password prompt. See [storage and limits](docs/reader.md#storage-and-limits) before sharing files or backing up your library.
 

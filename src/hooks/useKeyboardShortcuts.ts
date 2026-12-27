@@ -4,7 +4,8 @@ import { newBookmark, useUIStore } from '../stores/uiStore'
 import { useSearchStore } from '../stores/searchStore'
 import { useHighlightStore } from '../stores/highlightStore'
 import { useDocumentStore } from '../stores/documentStore'
-import { chooseDocument, closeDocument, exportNotes } from '../lib/documentActions'
+import { chooseDocument, exportNotes } from '../lib/documentActions'
+import { closeTab, cycleTab, duplicateWindow, newTab, newWindow } from '../lib/tabs'
 import { changeHistory } from '../lib/history'
 import { saveAnnotations } from '../lib/persistence'
 import { highlightSelection } from './useTextSelection'
@@ -25,12 +26,21 @@ function onKey(event: KeyboardEvent) {
     if (ui.menu) useUIStore.setState({ menu: null })
     run()
   }
-  if (mod && key === 'o') return action(chooseDocument)
+  if (mod && !event.altKey) {
+    switch (key) {
+      case 'o': return action(chooseDocument)
+      case 'w': return action(closeTab)
+      case 'tab': return action(() => cycleTab(event.shiftKey))
+      case 'n': return action(event.shiftKey && useDocumentStore.getState().pdfDocument ? duplicateWindow : newWindow)
+      case 't': return action(event.shiftKey
+        ? () => useUIStore.setState({ toolbarVisible: !ui.toolbarVisible })
+        : newTab)
+    }
+  }
   if (!input && key === '?') return action(() => useUIStore.setState({ shortcuts: true }))
   if (!useDocumentStore.getState().pdfDocument) return
   if (mod && !event.altKey) {
     switch (key) {
-      case 'w': return action(closeDocument)
       case 'e': return action(exportNotes)
       case 'z': if (!input) return action(() => changeHistory(event.shiftKey)); return
       case 'y': if (!input) return action(() => changeHistory(true)); return
@@ -48,7 +58,6 @@ function onKey(event: KeyboardEvent) {
       case '1': return action(() => view.setZoom(100, 'fit-width'))
       case '2': return action(() => view.setZoom(100, 'fit-page'))
       case '3': return action(() => view.setZoom(100, 'fit-height'))
-      case 't': return action(() => useUIStore.setState({ toolbarVisible: !ui.toolbarVisible }))
     }
   }
   if (key === 'escape') {

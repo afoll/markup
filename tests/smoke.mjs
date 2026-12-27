@@ -23,6 +23,8 @@ const key = combo => page.keyboard.press(combo.replace('Mod', mod))
 const byName = name => page.getByRole('button', { name, exact: true })
 const click = name => byName(name).click()
 const jump = () => page.getByLabel('Page number', { exact: true })
+const activeTab = file => page.getByRole('tab', { name: path.basename(file), exact: true, selected: true })
+const windowCount = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length)
 const shot = name => page.screenshot({ path: 'dist/screens/' + name + '.png', scale: 'css', animations: 'disabled' })
 const waitPage = async n => {
   await page.waitForFunction(n => document.querySelector('[aria-label="Page number"]')?.value === String(n), n)
@@ -35,23 +37,61 @@ async function launch(file) {
   if (!executablePath) args.unshift('.')
   if (file) args.push(file)
   app = await electron.launch({ executablePath, args, timeout: 20000 })
-  page = await app.firstWindow()
-  page.on('crash', () => console.error('Reader window crashed'))
   app.process().on('exit', (code, signal) => {
     if (code || signal) console.error('Electron exited', code, signal)
   })
-  await page.context().setOffline(true)
+  await app.context().setOffline(true)
+  await attach(await app.firstWindow())
+}
+
+async function attach(view) {
+  page = view
+  page.on('crash', () => errors.push('Reader tab crashed'))
   page.setDefaultTimeout(8000)
   page.on('pageerror', err => { console.error(err); errors.push(err.message) })
   page.on('console', m => { if (['warning', 'error'].includes(m.type())) console.log(m.type(), m.text().slice(0, 300)) })
   await page.waitForLoadState('domcontentloaded')
 }
 
+// Playwright reports each WebContentsView as a page, including tabs in
+// the same native window. Attach before interacting with the new reader.
+async function newView(action) {
+  const previous = page
+  const [view] = await Promise.all([app.waitForEvent('window', { timeout: 12000 }), action()])
+  await attach(view)
+  // A password dialog can make the rest of the page temporarily inert.
+  await page.locator('[role="tab"][aria-selected="true"]').waitFor({ state: 'attached' })
+  return previous
+}
+
+async function closeCurrentTab() {
+  const current = page
+  const closed = current.waitForEvent('close')
+  // The WebContents may close between keydown and keyup.
+  await key('Mod+w').catch(error => { if (!current.isClosed()) throw error })
+  await closed
+}
+
+async function closeAndReturn(previous, file) {
+  await closeCurrentTab()
+  page = previous
+  await activeTab(file).waitFor()
+}
+
+async function closeBackgroundTab(previous, file) {
+  await Promise.all([previous.waitForEvent('close'), click('Close ' + path.basename(file))])
+}
+
 // Drive the native picker without changing the production preload or renderer.
-async function openPicker(file) {
+async function openPicker(...files) {
   await app.evaluate(({ dialog }, filePaths) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths })
-  }, [file])
+    dialog.showOpenDialog = async (_window, options) => {
+      if (filePaths.length > 1 && !options.properties.includes('multiSelections')) {
+        throw Error('Native picker does not allow multiple documents')
+      }
+      return { canceled: false, filePaths }
+    }
+  }, files)
   await key('Mod+o')
 }
 
@@ -84,9 +124,167 @@ async function dragLine(locator) {
 
 async function closeWindow() {
   const closed = app.waitForEvent('close', { timeout: 10000 })
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].close())
   await closed
   app = null
+}
+
+async function closeSecondWindow(primaryId) {
+  const closed = page.waitForEvent('close')
+  await app.evaluate(({ BaseWindow }, id) => BaseWindow.getAllWindows().find(win => win.id !== id).close(), primaryId)
+  await closed
+}
+
+async function checkTabs(paper) {
+  const book = page
+  assert.equal(await windowCount(), 1)
+  await key('Mod+Shift+Tab')
+  page = paper
+  await activeTab(handout).waitFor()
+  assert.equal(await page.getByRole('textbox', { name: 'Find in document' }).inputValue(), 'morning sunlight')
+  assert.equal(await byName('Zoom').innerText(), '100%')
+  await key('Mod+Tab')
+  page = book
+  await activeTab(long).waitFor()
+  await waitPage(125)
+
+  // Opening an existing tab via the picker should select it without reloading.
+  await openPicker(handout)
+  page = paper
+  await activeTab(handout).waitFor()
+  assert.equal(await page.getByRole('tab').count(), 2)
+  await page.getByRole('tab', { name: path.basename(long) }).click()
+  page = book
+  await activeTab(long).waitFor()
+  await waitPage(125)
+  await shot('tabs')
+  await closeBackgroundTab(paper, handout)
+  await newView(() => key('Mod+t'))
+  await byName('Open PDF').waitFor()
+  assert.equal(await windowCount(), 1)
+  await closeAndReturn(book, long)
+  await newView(() => key('Mod+n'))
+  await byName('Open PDF').waitFor()
+  assert.equal(await windowCount(), 2)
+  await closeAndReturn(book, long)
+  await waitPage(125)
+  console.log('Tabs keep their position, zoom and search. New tab and new window shortcuts OK')
+}
+
+async function checkReferenceWindow() {
+  await key('Mod+0')
+  await key('Mod+Shift+b')
+  const primaryId = await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].id)
+  const book = await newView(() => click('Open in new window'))
+  await activeTab(long).waitFor()
+  await waitPage(125)
+  assert.equal(await windowCount(), 2)
+  await key('Mod+2')
+  await key('End')
+  await waitPage(550)
+  await key('Mod+b')
+  await page.getByLabel('Title', { exact: true }).fill('Endnotes')
+  await key('Enter')
+  await book.getByText('Endnotes', { exact: true }).waitFor()
+  assert.equal(await book.getByLabel('Page number', { exact: true }).inputValue(), '125')
+  await dragLine(page.locator('[data-page="550"] .textLayer span'))
+  await key('Mod+h')
+  await page.locator('[data-page="550"] .highlight-rect').first().waitFor()
+
+  // Native close must flush annotations without changing the book's resume page.
+  await closeSecondWindow(primaryId)
+  page = book
+  await waitPage(125)
+  assert.equal(await byName('Zoom').innerText(), '100%')
+  await key('Mod+Shift+h')
+  await click('Highlight options')
+  await click('Delete highlight')
+  await page.locator('aside article').waitFor({ state: 'detached' })
+  await newView(closeCurrentTab)
+  await byName('Open PDF').waitFor()
+  await openPicker(long)
+  await waitPage(125)
+  await key('Mod+2')
+  await key('Mod+Shift+b')
+  await page.getByText('Endnotes', { exact: true }).waitFor()
+  console.log('Two independent windows at pages 125 and 550 share bookmarks and highlights, resume at 125')
+}
+
+async function checkSideBySide() {
+  const primary = await app.evaluate(({ BaseWindow, screen }) => {
+    const win = BaseWindow.getAllWindows()[0]
+    const bounds = win.getBounds()
+    return { id: win.id, bounds, area: screen.getDisplayMatching(bounds).workArea }
+  })
+  await click('More options')
+  const book = await newView(() => page.getByText('View side by side', { exact: true }).click())
+  await waitPage(125)
+  const { left, right } = await app.evaluate(({ BaseWindow }, id) => ({
+    left: BaseWindow.fromId(id).getBounds(),
+    right: BaseWindow.getAllWindows().find(win => win.id !== id).getBounds(),
+  }), primary.id)
+  if (primary.area.width >= 1000 && primary.area.height >= 450) {
+    assert.ok(Math.abs(left.x + left.width - right.x) < 4, 'The two views should be adjacent')
+  }
+  await key('End')
+  await waitPage(550)
+  assert.equal(await book.getByLabel('Page number', { exact: true }).inputValue(), '125')
+  await shot('endnotes')
+  await closeSecondWindow(primary.id)
+  page = book
+  await app.evaluate(({ BaseWindow }, bounds) => BaseWindow.getAllWindows()[0].setBounds(bounds), primary.bounds)
+  await waitPage(125)
+  console.log('Side-by-side windows open at the same passage and scroll independently')
+}
+
+async function checkMultiOpenAndMove() {
+  const primaryId = await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].id)
+  const book = await newView(() => key('Mod+t'))
+  // Multi-select reuses the blank tab for the first file and opens a second tab.
+  const paper = await newView(() => openPicker(handout, sample))
+  await activeTab(sample).waitFor()
+  await waitPage(1)
+  assert.equal(await page.getByRole('tab').count(), 3)
+  await key('Mod+0')
+  await key('ArrowRight')
+  await waitPage(2)
+  await click('More options')
+  await click('Move tab to new window')
+  // Moving must retain the live page and its zoom, without opening a new renderer.
+  await page.getByRole('tab', { name: path.basename(long) }).waitFor({ state: 'detached' })
+  await activeTab(sample).waitFor()
+  assert.equal(await page.getByRole('tab').count(), 1)
+  assert.equal(await windowCount(), 2)
+  await waitPage(2)
+  assert.equal(await byName('Zoom').innerText(), '100%')
+  await closeSecondWindow(primaryId)
+  page = paper
+  await activeTab(handout).waitFor()
+  await waitPage(1)
+  assert.equal(await windowCount(), 1)
+  assert.equal(await page.getByRole('tab').count(), 2)
+
+  // Close the whole window before the background tab's debounced save is due.
+  await key('Mod+Tab')
+  page = book
+  await activeTab(long).waitFor()
+  await waitPage(550)
+  await jump().fill('214')
+  await key('Enter')
+  await waitPage(214)
+  await key('Mod+Tab')
+  page = paper
+  await activeTab(handout).waitFor()
+  await closeWindow()
+  const db = new DatabaseSync(path.join(profile, 'markup.db'), { readOnly: true })
+  try {
+    const position = db.prepare('SELECT last_page FROM files WHERE file_url = ?')
+    assert.equal(position.get(sample).last_page, 2)
+    assert.equal(position.get(long).last_page, 214)
+  } finally {
+    db.close()
+  }
+  console.log('Multi-select, moving a live tab, and native close with background documents OK')
 }
 
 try {
@@ -190,37 +388,40 @@ try {
   await click('Highlights')
   await page.locator('aside article').first().waitFor()
   assert.equal(await page.locator('.highlight-rect').first().getAttribute('fill'), '#ff78ae')
-  await openPicker(bad)
+  const guide = await newView(() => openPicker(bad))
   await page.getByRole('alert').waitFor()
   await click('Dismiss')
+  await closeAndReturn(guide, sample)
   await waitPage(1)
   console.log('Restart, resume, annotations and corrupt-file recovery OK')
 
-  await openPicker(protectedPDF)
-  const password = page.getByLabel('Document password')
-  await password.fill('wrong')
+  await newView(() => openPicker(protectedPDF))
+  await page.getByLabel('Document password').fill('wrong')
   await key('Enter')
   await page.getByText('Incorrect password. Try again.').waitFor()
   await key('Escape')
   await page.getByText('Opening PDF…').waitFor({ state: 'hidden' })
   assert.equal(await page.getByRole('alert').count(), 0)
-  await page.getByText(path.basename(sample)).waitFor()
+  await closeAndReturn(guide, sample)
   await waitPage(1)
-  await openPicker(protectedPDF)
-  await password.fill('reading')
+  await newView(() => openPicker(protectedPDF))
+  await page.getByLabel('Document password').fill('reading')
   await key('Enter')
-  await page.getByText('protected.pdf', { exact: true }).waitFor()
+  await activeTab(protectedPDF).waitFor()
   await waitPage(1)
   await click('More options')
   await click('Recognize text…')
   await page.getByText(/For password-protected files/).waitFor()
   assert.equal(await page.getByRole('checkbox').count(), 0)
   await key('Escape')
+  await closeAndReturn(guide, sample)
   console.log('Password retry, cancellation, unlock and temporary-only recognition OK')
 
-  await openPicker(scan)
-  await page.getByText(path.basename(scan)).waitFor()
+  await newView(() => openPicker(scan))
+  await activeTab(scan).waitFor()
   await waitPage(1)
+  await closeBackgroundTab(guide, sample)
+  await key('Mod+Shift+h')
   await key('Mod+f')
   await page.getByRole('textbox', {name: 'Find in document'}).fill('garden')
   await page.getByText('No searchable text').waitFor()
@@ -271,12 +472,14 @@ try {
   await click('Bookmark options')
   await click('Delete bookmark')
   assert.equal(await page.locator('aside article').count(), 0)
-  await key('Mod+w')
+  await newView(closeCurrentTab)
   await page.getByText('Recent documents').waitFor()
   const relocated = path.join(profile, 'New location.pdf')
   await copyFile(scan, relocated)
   await openPicker(relocated)
-  await page.getByText('New location.pdf').waitFor()
+  await activeTab(relocated).waitFor()
+  await page.locator('.pdf-viewer').waitFor()
+  await key('Mod+Shift+b')
   await page.getByText('Opening', {exact:true}).click()
   await waitPage(1)
   await page.locator('[data-recognized="true"] span').first().waitFor({state:'attached'})
@@ -302,9 +505,10 @@ try {
   assert.equal(await page.locator('[data-recognized="true"]').count(), 0)
   await page.getByText('Opening', {exact:true}).waitFor()
   console.log('Clearing recognized text keeps the bookmark')
-  await openPicker(savedCopy)
-  await page.getByText('Saved copy.pdf', { exact: true }).waitFor()
+  const source = await newView(() => openPicker(savedCopy))
+  await activeTab(savedCopy).waitFor()
   await waitPage(1)
+  await closeBackgroundTab(source, relocated)
   await page.locator('[data-recognized="false"] span').first().waitFor({ state: 'attached' })
   await key('Mod+f')
   await page.getByRole('textbox', {name: 'Find in document'}).fill('planting a garden')
@@ -319,20 +523,23 @@ try {
   }
   await key('Escape')
   console.log('Both searchable export paths work. The copy opens with native text after clearing the OCR cache')
-  await openPicker(handout)
-  await page.getByText(path.basename(handout)).waitFor()
+  const exported = await newView(() => openPicker(handout))
+  await activeTab(handout).waitFor()
   await waitPage(1)
+  await closeBackgroundTab(exported, savedCopy)
+  await key('Mod+0')
   await key('Mod+f')
   await page.getByRole('textbox', {name: 'Find in document'}).fill('morning sunlight')
   await page.waitForFunction(() => CSS.highlights.get('find-active')?.size === 1)
   assert.match(await page.evaluate(() => [...CSS.highlights.get('find-active')][0].toString()), /morn-\s*ing sunlight/i)
   await shot('paper')
-  await key('Escape')
   console.log('Scanned document, bookmark management and multi-line search OK')
 
-  await dropFile(long)
-  await page.getByText('Long document.pdf').waitFor()
+  const paper = await newView(() => dropFile(long))
+  await activeTab(long).waitFor()
   await waitPage(1)
+  await key('Mod+2')
+  await key('Mod+Shift+b')
   assert.equal(await page.locator('aside article').count(), 0)
   await click('Pages')
   await key('End')
@@ -343,6 +550,9 @@ try {
   await jump().fill('125')
   await key('Enter')
   await waitPage(125)
+  await checkTabs(paper)
+  await checkReferenceWindow()
+  await checkSideBySide()
   await key('Mod+f')
   await page.getByRole('textbox', { name: 'Find in document' }).fill('Last passage')
   await waitPage(550)
@@ -361,9 +571,9 @@ try {
   await dragLine(page.locator('[data-page="550"] .textLayer span'))
   await mark.waitFor()
   await key('Escape')
-  await key('Mod+t')
+  await key('Mod+Shift+t')
   await click('Show toolbar')
-  await key('Mod+w')
+  await newView(closeCurrentTab)
   await page.getByText('Recent documents').waitFor()
   await click('Clear list')
   await page.getByText('Recent documents').waitFor({ state: 'detached' })
@@ -371,17 +581,26 @@ try {
   console.log('File drop, 550-page navigation, search, highlight modes and close OK')
   await openPicker(long)
   await waitPage(550)
-  await mark.waitFor()
+  const restoredMark = page.locator('[data-page="550"] .highlight-rect').first()
+  await restoredMark.waitFor()
   const db = new DatabaseSync(path.join(profile, 'markup.db'))
   try {
     db.exec("CREATE TRIGGER fail_save BEFORE DELETE ON highlights BEGIN SELECT RAISE(ABORT, 'Simulated disk error'); END")
     const count = () => db.prepare('SELECT count(*) AS n FROM highlights').get().n
     const before = count()
-    await mark.click()
+    await restoredMark.click()
     await click('Delete highlight')
     await page.getByText(/Changes not saved.*Simulated disk error/).waitFor()
-    await openPicker(sample)
-    await page.getByText('Opening PDF…').waitFor({ state: 'hidden' })
+    const unsaved = await newView(() => openPicker(sample))
+    await waitPage(1)
+    // A veto from a background tab must keep the entire window intact.
+    const other = page
+    await unsaved.evaluate(() => { window.confirm = () => false })
+    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].close())
+    page = unsaved
+    await activeTab(long).waitFor()
+    await closeBackgroundTab(other, sample)
+    await page.getByText(/Changes not saved.*Simulated disk error/).waitFor()
     await waitPage(550)
     assert.equal(count(), before)
     db.exec('DROP TRIGGER fail_save')
@@ -391,9 +610,9 @@ try {
   } finally {
     db.close()
   }
-  await closeWindow()
-  assert.deepEqual(errors, [])
   console.log('History clearing preserves annotations. Save failure and retry OK')
+  await checkMultiOpenAndMove()
+  assert.deepEqual(errors, [])
 } catch (error) {
   if (page && !page.isClosed()) {
     console.error(await page.locator('body').innerText({timeout: 2000}).then(text => text.slice(0, 240) + ' ... ' + text.slice(-360)).catch(String))

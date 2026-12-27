@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { BookmarkRecord, HighlightRecord, RecentFile } from '../api'
+import type { AnnotationChanges, Annotations, BookmarkRecord, HighlightRecord, RecentFile } from '../api'
 
 function validateFraction(fraction: number) {
   if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) throw new Error('Invalid page position')
@@ -10,6 +10,7 @@ function validateFraction(fraction: number) {
 interface FileRecord {
   id: number
   content_hash: string | null
+  annotation_revision: number
   last_page: number
   last_fraction: number
   last_opened: number
@@ -78,6 +79,9 @@ export class Library {
       if (!columns.some(c => c.name === 'last_fraction')) {
         this.db.exec('ALTER TABLE files ADD COLUMN last_fraction REAL NOT NULL DEFAULT 0')
       }
+      if (!columns.some(c => c.name === 'annotation_revision')) {
+        this.db.exec('ALTER TABLE files ADD COLUMN annotation_revision INTEGER NOT NULL DEFAULT 0')
+      }
       if (!this.db.prepare('PRAGMA table_info(bookmarks)').all().some(c => c.name === 'fraction')) {
         this.db.exec('ALTER TABLE bookmarks ADD COLUMN fraction REAL')
       }
@@ -90,11 +94,12 @@ export class Library {
   }
 
   // A failed write must never leave the document with half its annotations.
-  private transaction(write: () => void) {
+  private transaction<T>(write: () => T) {
     this.db.exec('BEGIN IMMEDIATE')
     try {
-      write()
+      const result = write()
       this.db.exec('COMMIT')
+      return result
     } catch (error) {
       this.db.exec('ROLLBACK')
       throw error
@@ -140,6 +145,7 @@ export class Library {
             .run(atPath.last_page, atPath.last_fraction, atPath.last_opened, known.id)
         }
         this.db.prepare('DELETE FROM files WHERE id = ?').run(atPath.id)
+        this.bumpRevision(known.id)
       }
 
       const id = known?.id ?? (atPath && !atPath.content_hash ? atPath.id : this.createFile(filePath))
@@ -162,6 +168,14 @@ export class Library {
     return this.file(filePath)?.id ?? this.createFile(filePath)
   }
 
+  // A second view may have opened a copy, moved the library record, or
+  // replaced a PDF at the same path. Active views always write by digest.
+  private identified(fingerprint: string) {
+    const row = this.db.prepare('SELECT * FROM files WHERE content_hash = ?').get(fingerprint)
+    if (!row) throw new Error('This PDF has not been opened in the library.')
+    return row as unknown as FileRecord
+  }
+
   getSavedPosition(filePath: string) {
     const file = this.file(filePath)
     return { page: file?.last_page ?? 1, fraction: file?.last_fraction ?? 0 }
@@ -171,6 +185,17 @@ export class Library {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page number')
     this.db.prepare('UPDATE files SET last_page = ?, last_fraction = ?, last_opened = ? WHERE id = ?')
       .run(page, validateFraction(fraction), Date.now(), this.fileId(filePath))
+  }
+
+  savePageByHash(fingerprint: string, page: number, fraction = 0) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page number')
+    // A displaced record has no file on disk until its bytes are opened
+    // again. Remember its position without adding it back to Recents.
+    this.db.prepare(`
+      UPDATE files SET last_page = ?, last_fraction = ?,
+        last_opened = CASE WHEN file_url = 'sha256:' || content_hash THEN 0 ELSE ? END
+      WHERE id = ?
+    `).run(page, validateFraction(fraction), Date.now(), this.identified(fingerprint).id)
   }
 
   getRecentFiles(): RecentFile[] {
@@ -186,9 +211,34 @@ export class Library {
     this.db.exec('UPDATE files SET last_opened = 0 WHERE last_opened > 0')
   }
 
-  saveHighlights(filePath: string, highlights: HighlightRecord[]) {
-    this.transaction(() => {
-      const id = this.fileId(filePath)
+  private bumpRevision(id: number | bigint) {
+    this.db.prepare('UPDATE files SET annotation_revision = annotation_revision + 1 WHERE id = ?').run(id)
+  }
+
+  readAnnotations(fingerprint: string): Annotations {
+    return this.snapshot(this.identified(fingerprint))
+  }
+
+  private snapshot(file: FileRecord): Annotations {
+    return {
+      revision: file.annotation_revision,
+      highlights: this.readHighlights(file.id),
+      bookmarks: this.readBookmarks(file.id),
+    }
+  }
+
+  updateAnnotations(fingerprint: string, changes: AnnotationChanges,
+    merge: (current: Annotations) => Omit<AnnotationChanges, 'base'>) {
+    return this.transaction(() => {
+      const file = this.identified(fingerprint)
+      const proposed = changes.base.revision === file.annotation_revision ? changes : merge(this.snapshot(file))
+      this.writeAnnotations(file.id, proposed.highlights, proposed.bookmarks)
+      return this.readAnnotations(fingerprint)
+    })
+  }
+
+  private writeAnnotations(id: number | bigint, highlights?: HighlightRecord[], bookmarks?: BookmarkRecord[]) {
+    if (highlights) {
       this.db.prepare('DELETE FROM highlights WHERE file_id = ?').run(id)
       const insert = this.db.prepare(`
         INSERT INTO highlights (id, file_id, page_num, text, color, rects, timestamp)
@@ -198,22 +248,8 @@ export class Library {
         validateHighlight(mark)
         insert.run(mark.id, id, mark.pageNum, mark.text, mark.color, JSON.stringify(mark.rects), mark.timestamp)
       }
-    })
-  }
-
-  loadHighlights(filePath: string): HighlightRecord[] {
-    const file = this.file(filePath)
-    if (!file) return []
-    const rows = this.db.prepare(`
-      SELECT id, page_num AS pageNum, text, color, rects, timestamp
-      FROM highlights WHERE file_id = ? ORDER BY timestamp
-    `).all(file.id) as unknown as Array<Omit<HighlightRecord, 'rects'> & { rects: string }>
-    return rows.map(row => validateHighlight({ ...row, rects: JSON.parse(row.rects) }))
-  }
-
-  saveBookmarks(filePath: string, bookmarks: BookmarkRecord[]) {
-    this.transaction(() => {
-      const id = this.fileId(filePath)
+    }
+    if (bookmarks) {
       this.db.prepare('DELETE FROM bookmarks WHERE file_id = ?').run(id)
       const insert = this.db.prepare(`
         INSERT INTO bookmarks (id, file_id, page_num, title, note, order_index, timestamp, fraction)
@@ -223,16 +259,41 @@ export class Library {
         const fraction = mark.fraction === undefined ? null : validateFraction(mark.fraction)
         insert.run(mark.id, id, mark.pageNum, mark.title, mark.note ?? null, mark.order, mark.timestamp, fraction)
       }
-    })
+    }
+    this.bumpRevision(id)
+  }
+
+  saveHighlights(filePath: string, highlights: HighlightRecord[]) {
+    this.transaction(() => this.writeAnnotations(this.fileId(filePath), highlights))
+  }
+
+  saveBookmarks(filePath: string, bookmarks: BookmarkRecord[]) {
+    this.transaction(() => this.writeAnnotations(this.fileId(filePath), undefined, bookmarks))
+  }
+
+  loadHighlights(filePath: string): HighlightRecord[] {
+    const file = this.file(filePath)
+    return file ? this.readHighlights(file.id) : []
+  }
+
+  private readHighlights(fileId: number) {
+    const rows = this.db.prepare(`
+      SELECT id, page_num AS pageNum, text, color, rects, timestamp
+      FROM highlights WHERE file_id = ? ORDER BY timestamp
+    `).all(fileId) as unknown as Array<Omit<HighlightRecord, 'rects'> & { rects: string }>
+    return rows.map(row => validateHighlight({ ...row, rects: JSON.parse(row.rects) }))
   }
 
   loadBookmarks(filePath: string): BookmarkRecord[] {
     const file = this.file(filePath)
-    if (!file) return []
+    return file ? this.readBookmarks(file.id) : []
+  }
+
+  private readBookmarks(fileId: number) {
     const rows = this.db.prepare(`
       SELECT id, page_num AS pageNum, title, note, order_index AS "order", timestamp, fraction
       FROM bookmarks WHERE file_id = ? ORDER BY order_index
-    `).all(file.id) as unknown as Array<Omit<BookmarkRecord, 'note' | 'fraction'> & {
+    `).all(fileId) as unknown as Array<Omit<BookmarkRecord, 'note' | 'fraction'> & {
       note: string | null; fraction: number | null
     }>
     return rows.map(({ note, fraction, ...row }) => ({
