@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AnnotationChanges, BookmarkRecord, HighlightRecord } from '../api'
+import type { AnnotationChanges, BookmarkRecord, CommentRecord, HighlightRecord } from '../api'
 import type { Library } from '../db/database'
 
 export function openLibrary(db: Library, path: string, fingerprint: string) {
@@ -29,6 +29,29 @@ function mergeHighlights(current: HighlightRecord[], base: HighlightRecord[], ed
   return [...result.values()]
 }
 
+function mergeComments(current: CommentRecord[], base: CommentRecord[], edited: CommentRecord[]) {
+  const result = byId(current)
+  const before = byId(base)
+  const after = byId(edited)
+  for (const mark of base) {
+    if (!after.has(mark.id) && result.get(mark.id)?.text === mark.text) result.delete(mark.id)
+  }
+  for (const mark of edited) {
+    const original = before.get(mark.id)
+    const saved = result.get(mark.id)
+    if (!original) result.set(mark.id, mark)
+    else if (mark.text !== original.text && mark.text !== saved?.text) {
+      // Keep both drafts if the same comment was changed in two windows.
+      if (saved && saved.text === original.text) result.set(mark.id, { ...saved, text: mark.text })
+      else {
+        const id = randomUUID()
+        result.set(id, { ...mark, id })
+      }
+    }
+  }
+  return [...result.values()]
+}
+
 function sameText(a: BookmarkRecord, b: BookmarkRecord) {
   return a.title === b.title && a.note === b.note
 }
@@ -49,7 +72,7 @@ function mergeBookmarks(current: BookmarkRecord[], base: BookmarkRecord[], edite
       result.set(mark.id, mark)
       continue
     }
-    if (sameText(original, mark)) continue
+    if (!saved && sameText(original, mark)) continue
     // A title edit and a note edit are independent. If two windows edited
     // the same field differently, keep both versions for the reader.
     const conflict = (key: 'title' | 'note') => saved && mark[key] !== saved[key]
@@ -62,6 +85,9 @@ function mergeBookmarks(current: BookmarkRecord[], base: BookmarkRecord[], edite
         ...saved,
         title: original.title === mark.title ? saved.title : mark.title,
         note: original.note === mark.note ? saved.note : mark.note,
+        color: original.color === mark.color ? saved.color : mark.color,
+        bold: original.bold === mark.bold ? saved.bold : mark.bold,
+        italic: original.italic === mark.italic ? saved.italic : mark.italic,
       })
     }
   }
@@ -83,9 +109,10 @@ function mergeBookmarks(current: BookmarkRecord[], base: BookmarkRecord[], edite
 }
 
 export function saveAnnotations(db: Library, fingerprint: string, changes: AnnotationChanges) {
-  const { base, highlights, bookmarks } = changes
+  const { base, highlights, bookmarks, comments } = changes
   return db.updateAnnotations(fingerprint, changes, current => ({
     highlights: highlights && mergeHighlights(current.highlights, base.highlights, highlights),
     bookmarks: bookmarks && mergeBookmarks(current.bookmarks, base.bookmarks, bookmarks),
+    comments: comments && mergeComments(current.comments, base.comments, comments),
   }))
 }

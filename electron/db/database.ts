@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { AnnotationChanges, Annotations, BookmarkRecord, HighlightRecord, RecentFile } from '../api'
+import type { AnnotationChanges, Annotations, BookmarkRecord, BookmarkStyle, CommentRecord, HighlightRecord, RecentFile } from '../api'
 
 function validateFraction(fraction: number) {
   if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) throw new Error('Invalid page position')
@@ -21,6 +21,22 @@ function validateHighlight(mark: HighlightRecord) {
       || !Array.isArray(mark.rects) || mark.rects.length === 0
       || !mark.rects.every(r => r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0)) {
     throw new Error('Invalid highlight data. The saved annotations have been left intact.')
+  }
+  return mark
+}
+
+function validateStyle(style: BookmarkStyle) {
+  if ((style.color !== undefined && (typeof style.color !== 'string' || !/^#[\da-f]{6}$/i.test(style.color))) ||
+      (style.bold !== undefined && typeof style.bold !== 'boolean') ||
+      (style.italic !== undefined && typeof style.italic !== 'boolean')) throw Error('Invalid bookmark formatting')
+  return style
+}
+
+function validateComment(mark: CommentRecord) {
+  if (!Number.isSafeInteger(mark.pageNum) || mark.pageNum < 1 ||
+      !Number.isFinite(mark.x) || mark.x < 0 || !Number.isFinite(mark.y) || mark.y < 0 ||
+      typeof mark.text !== 'string' || !mark.text.trim() || !Number.isSafeInteger(mark.timestamp)) {
+    throw Error('Invalid page comment')
   }
   return mark
 }
@@ -64,6 +80,17 @@ export class Library {
       );
       CREATE INDEX IF NOT EXISTS idx_bookmarks_file ON bookmarks(file_id, order_index);
 
+      CREATE TABLE IF NOT EXISTS comments (
+        id TEXT PRIMARY KEY,
+        file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        page_num INTEGER NOT NULL,
+        x REAL NOT NULL,
+        y REAL NOT NULL,
+        text TEXT NOT NULL,
+        timestamp INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_comments_file_page ON comments(file_id, page_num);
+
       CREATE TABLE IF NOT EXISTS preferences (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -82,9 +109,11 @@ export class Library {
       if (!columns.some(c => c.name === 'annotation_revision')) {
         this.db.exec('ALTER TABLE files ADD COLUMN annotation_revision INTEGER NOT NULL DEFAULT 0')
       }
-      if (!this.db.prepare('PRAGMA table_info(bookmarks)').all().some(c => c.name === 'fraction')) {
-        this.db.exec('ALTER TABLE bookmarks ADD COLUMN fraction REAL')
-      }
+      const bookmarkColumns = new Set(this.db.prepare('PRAGMA table_info(bookmarks)').all().map(c => c.name))
+      if (!bookmarkColumns.has('fraction')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN fraction REAL')
+      if (!bookmarkColumns.has('color')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN color TEXT')
+      if (!bookmarkColumns.has('bold')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN bold INTEGER')
+      if (!bookmarkColumns.has('italic')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN italic INTEGER')
       this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_files_hash ON files(content_hash)')
     })
   }
@@ -135,6 +164,7 @@ export class Library {
         // Two independently annotated legacy paths contain identical bytes.
         // Preserve both sets of marks and use the latest reading position.
         this.db.prepare('UPDATE highlights SET file_id = ? WHERE file_id = ?').run(known.id, atPath.id)
+        this.db.prepare('UPDATE comments SET file_id = ? WHERE file_id = ?').run(known.id, atPath.id)
         this.db.prepare(`
           UPDATE bookmarks SET file_id = ?, order_index = order_index +
             (SELECT COALESCE(MAX(order_index) + 1, 0) FROM bookmarks WHERE file_id = ?)
@@ -154,6 +184,7 @@ export class Library {
       // Invalid stored data must not commit a move or displace the open PDF.
       this.loadHighlights(filePath)
       this.loadBookmarks(filePath)
+      this.readComments(id)
     })
   }
 
@@ -224,6 +255,7 @@ export class Library {
       revision: file.annotation_revision,
       highlights: this.readHighlights(file.id),
       bookmarks: this.readBookmarks(file.id),
+      comments: this.readComments(file.id),
     }
   }
 
@@ -232,12 +264,12 @@ export class Library {
     return this.transaction(() => {
       const file = this.identified(fingerprint)
       const proposed = changes.base.revision === file.annotation_revision ? changes : merge(this.snapshot(file))
-      this.writeAnnotations(file.id, proposed.highlights, proposed.bookmarks)
+      this.writeAnnotations(file.id, proposed)
       return this.readAnnotations(fingerprint)
     })
   }
 
-  private writeAnnotations(id: number | bigint, highlights?: HighlightRecord[], bookmarks?: BookmarkRecord[]) {
+  private writeAnnotations(id: number | bigint, { highlights, bookmarks, comments }: Omit<AnnotationChanges, 'base'>) {
     if (highlights) {
       this.db.prepare('DELETE FROM highlights WHERE file_id = ?').run(id)
       const insert = this.db.prepare(`
@@ -252,23 +284,35 @@ export class Library {
     if (bookmarks) {
       this.db.prepare('DELETE FROM bookmarks WHERE file_id = ?').run(id)
       const insert = this.db.prepare(`
-        INSERT INTO bookmarks (id, file_id, page_num, title, note, order_index, timestamp, fraction)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO bookmarks (id, file_id, page_num, title, note, order_index, timestamp, fraction, color, bold, italic)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const mark of bookmarks) {
         const fraction = mark.fraction === undefined ? null : validateFraction(mark.fraction)
-        insert.run(mark.id, id, mark.pageNum, mark.title, mark.note ?? null, mark.order, mark.timestamp, fraction)
+        const { color, bold, italic } = validateStyle(mark)
+        insert.run(mark.id, id, mark.pageNum, mark.title, mark.note ?? null, mark.order, mark.timestamp, fraction,
+          color ?? null, bold === undefined ? null : Number(bold), italic === undefined ? null : Number(italic))
+      }
+    }
+    if (comments) {
+      this.db.prepare('DELETE FROM comments WHERE file_id = ?').run(id)
+      const insert = this.db.prepare(`
+        INSERT INTO comments (id, file_id, page_num, x, y, text, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `)
+      for (const mark of comments) {
+        validateComment(mark)
+        insert.run(mark.id, id, mark.pageNum, mark.x, mark.y, mark.text, mark.timestamp)
       }
     }
     this.bumpRevision(id)
   }
 
   saveHighlights(filePath: string, highlights: HighlightRecord[]) {
-    this.transaction(() => this.writeAnnotations(this.fileId(filePath), highlights))
+    this.transaction(() => this.writeAnnotations(this.fileId(filePath), { highlights }))
   }
 
   saveBookmarks(filePath: string, bookmarks: BookmarkRecord[]) {
-    this.transaction(() => this.writeAnnotations(this.fileId(filePath), undefined, bookmarks))
+    this.transaction(() => this.writeAnnotations(this.fileId(filePath), { bookmarks }))
   }
 
   loadHighlights(filePath: string): HighlightRecord[] {
@@ -291,16 +335,30 @@ export class Library {
 
   private readBookmarks(fileId: number) {
     const rows = this.db.prepare(`
-      SELECT id, page_num AS pageNum, title, note, order_index AS "order", timestamp, fraction
+      SELECT id, page_num AS pageNum, title, note, order_index AS "order", timestamp, fraction, color, bold, italic
       FROM bookmarks WHERE file_id = ? ORDER BY order_index
-    `).all(fileId) as unknown as Array<Omit<BookmarkRecord, 'note' | 'fraction'> & {
+    `).all(fileId) as unknown as Array<Omit<BookmarkRecord, 'note' | 'fraction' | keyof BookmarkStyle> & {
       note: string | null; fraction: number | null
+      color: string | null; bold: number | null; italic: number | null
     }>
-    return rows.map(({ note, fraction, ...row }) => ({
+    return rows.map(({ note, fraction, color, bold, italic, ...row }) => ({
       ...row,
+      ...validateStyle({
+        ...(color === null ? {} : { color }),
+        ...(bold === null ? {} : { bold: !!bold }),
+        ...(italic === null ? {} : { italic: !!italic }),
+      }),
       ...(note === null ? {} : { note }),
       ...(fraction === null ? {} : { fraction: validateFraction(fraction) }),
     }))
+  }
+
+  private readComments(fileId: number | bigint): CommentRecord[] {
+    const rows = this.db.prepare(`
+      SELECT id, page_num AS pageNum, x, y, text, timestamp
+      FROM comments WHERE file_id = ? ORDER BY timestamp
+    `).all(fileId) as unknown as CommentRecord[]
+    return rows.map(row => validateComment({ ...row }))
   }
 
   getPreferences(): Record<string, unknown> {

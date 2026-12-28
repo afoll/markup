@@ -3,15 +3,18 @@ import { useViewStore } from '../stores/viewStore'
 import { useDocumentStore } from '../stores/documentStore'
 import { colors, useHighlightStore } from '../stores/highlightStore'
 import { useBookmarkStore } from '../stores/bookmarkStore'
+import { useCommentStore } from '../stores/commentStore'
 import type { HighlightColor } from '../types'
 import type { Annotations } from '../../electron/api'
 import { clearHistory } from './history'
 
 function preferences() {
-  const { sidebarOpen, sidebarTab, sidebarWidth, toolbarVisible } = useUIStore.getState()
+  const { sidebarOpen, sidebarTab, sidebarWidth, annotationsOpen, annotationsTab,
+    annotationsWidth, activePanel, toolbarVisible } = useUIStore.getState()
   const { zoom, zoomMode, viewMode } = useViewStore.getState()
   return {
-    sidebarOpen, sidebarTab, sidebarWidth, toolbarVisible, zoomMode, viewMode,
+    sidebarOpen, sidebarTab, sidebarWidth, annotationsOpen, annotationsTab, annotationsWidth,
+    activePanel, toolbarVisible, zoomMode, viewMode,
     zoom: zoomMode === 'custom' ? zoom : 100,
     color: useHighlightStore.getState().currentColor,
   }
@@ -21,11 +24,17 @@ export async function restorePreferences() {
   const p = await window.electronAPI!.getPreferences()
   const ui = useUIStore.getState()
   const view = useViewStore.getState()
-  if (typeof p.sidebarWidth === 'number') ui.setSidebarWidth(p.sidebarWidth)
-  if (p.sidebarTab === 'thumbnails' || p.sidebarTab === 'bookmarks' || p.sidebarTab === 'highlights') {
-    useUIStore.setState({ sidebarTab: p.sidebarTab })
-  }
-  if (typeof p.sidebarOpen === 'boolean') useUIStore.setState({ sidebarOpen: p.sidebarOpen })
+  // Before 1.4, highlights occupied the single navigation sidebar.
+  const legacyAnnotations = p.sidebarTab === 'highlights' || p.sidebarTab === 'comments'
+  if (typeof p.sidebarWidth === 'number') ui.setPanelWidth(legacyAnnotations ? 'annotations' : 'navigation', p.sidebarWidth)
+  if (typeof p.annotationsWidth === 'number') ui.setPanelWidth('annotations', p.annotationsWidth)
+  useUIStore.setState({
+    sidebarTab: p.sidebarTab === 'bookmarks' ? 'bookmarks' : 'thumbnails',
+    sidebarOpen: !legacyAnnotations && p.sidebarOpen === true,
+    annotationsTab: (p.annotationsTab ?? p.sidebarTab) === 'comments' ? 'comments' : 'highlights',
+    annotationsOpen: typeof p.annotationsOpen === 'boolean' ? p.annotationsOpen : legacyAnnotations && p.sidebarOpen === true,
+    activePanel: p.activePanel === 'annotations' || legacyAnnotations ? 'annotations' : 'navigation',
+  })
   if (typeof p.toolbarVisible === 'boolean') useUIStore.setState({ toolbarVisible: p.toolbarVisible })
   if (p.viewMode === 'continuous' || p.viewMode === 'single' || p.viewMode === 'two-page') view.setViewMode(p.viewMode)
   const mode = p.zoomMode
@@ -34,6 +43,16 @@ export async function restorePreferences() {
   }
   if (typeof p.color === 'string' && Object.hasOwn(colors, p.color)) {
     useHighlightStore.getState().setCurrentColor(p.color as HighlightColor)
+  }
+  if (legacyAnnotations) {
+    // Persist the split once. Otherwise reopening Pages without changing
+    // its tab could be mistaken for the old Highlights preference at launch.
+    const { sidebarTab, sidebarOpen, sidebarWidth, annotationsTab, annotationsOpen,
+      annotationsWidth, activePanel } = useUIStore.getState()
+    const saved = await window.electronAPI!.savePreferences({
+      sidebarTab, sidebarOpen, sidebarWidth, annotationsTab, annotationsOpen, annotationsWidth, activePanel,
+    })
+    if (!saved) throw Error('Could not save panel preferences.')
   }
 }
 
@@ -50,19 +69,18 @@ export function restoreAnnotations(snapshot: Annotations) {
   pending = undefined
   useHighlightStore.getState().replaceHighlights(snapshot.highlights)
   useBookmarkStore.getState().replaceBookmarks(snapshot.bookmarks)
+  useCommentStore.getState().replaceComments(snapshot.comments)
 }
 
 function dirty() {
-  return useHighlightStore.getState().isDirty || useBookmarkStore.getState().isDirty
+  return useHighlightStore.getState().isDirty || useBookmarkStore.getState().isDirty || useCommentStore.getState().isDirty
 }
 
 function applyPending() {
   if (!pending || dirty() || useUIStore.getState().editor) return
-  const { highlightMode } = useHighlightStore.getState()
   clearHistory()
   useUIStore.setState({ menu: null })
   restoreAnnotations(pending)
-  useHighlightStore.setState({ highlightMode })
 }
 
 // An edit made during a write leaves a new Map in the store. An older
@@ -76,9 +94,11 @@ async function saveChanges() {
       if (!base) throw Error('The document is not ready to save.')
       const h = useHighlightStore.getState()
       const b = useBookmarkStore.getState()
+      const c = useCommentStore.getState()
       const highlights = h.isDirty ? [...h.highlights.values()] : undefined
       const bookmarks = b.isDirty ? [...b.bookmarks.values()] : undefined
-      const saved = await window.electronAPI!.saveAnnotations(path, { base, highlights, bookmarks })
+      const comments = c.isDirty ? [...c.comments.values()] : undefined
+      const saved = await window.electronAPI!.saveAnnotations(path, { base, highlights, bookmarks, comments })
       if (!pending && saved.revision === base.revision + 1) {
         base = saved
       } else {
@@ -88,11 +108,13 @@ async function saveChanges() {
           revision: base.revision,
           highlights: highlights ?? base.highlights,
           bookmarks: bookmarks ?? base.bookmarks,
+          comments: comments ?? base.comments,
         }
         if (!pending || saved.revision > pending.revision) pending = saved
       }
       if (h.isDirty && h.highlights === useHighlightStore.getState().highlights) useHighlightStore.setState({ isDirty: false })
       if (b.isDirty && b.bookmarks === useBookmarkStore.getState().bookmarks) useBookmarkStore.setState({ isDirty: false })
+      if (c.isDirty && c.comments === useCommentStore.getState().comments) useCommentStore.setState({ isDirty: false })
     }
     if (pending && !useUIStore.getState().editor) notify('Merged changes from another view. Review your annotations.')
     applyPending()
@@ -169,7 +191,9 @@ export function watchChanges() {
   useUIStore.subscribe((s, prev) => {
     if (prev.editor && !s.editor) applyPending()
     if (s.sidebarTab !== prev.sidebarTab || s.sidebarWidth !== prev.sidebarWidth ||
-      s.sidebarOpen !== prev.sidebarOpen || s.toolbarVisible !== prev.toolbarVisible) schedule()
+      s.sidebarOpen !== prev.sidebarOpen || s.toolbarVisible !== prev.toolbarVisible ||
+      s.annotationsTab !== prev.annotationsTab || s.annotationsWidth !== prev.annotationsWidth ||
+      s.annotationsOpen !== prev.annotationsOpen || s.activePanel !== prev.activePanel) schedule()
   })
   useHighlightStore.subscribe((s, prev) => {
     if (s.currentColor !== prev.currentColor) schedule()
@@ -177,5 +201,8 @@ export function watchChanges() {
   })
   useBookmarkStore.subscribe((s, prev) => {
     if (s.isDirty && s.bookmarks !== prev.bookmarks) void saveAnnotations()
+  })
+  useCommentStore.subscribe((s, prev) => {
+    if (s.isDirty && s.comments !== prev.comments) void saveAnnotations()
   })
 }

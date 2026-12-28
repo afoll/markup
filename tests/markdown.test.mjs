@@ -19,3 +19,14 @@ test('exports bookmarks in user order and highlights by page, escaping embedded 
   assert.ok(!output.includes('![image]'))
   assert.equal(formatNotes('A', [], []), '# A\n')
 })
+
+test('exports styled titles and comments in reading order with literal text', () => {
+  const result = formatNotes('A', [{ title: 'Section', pageNum: 4, bold: true, italic: true }], [], [
+    { pageNum: 5, y: 90, text: 'At bottom' },
+    { pageNum: 2, y: 50, text: '<Note>\n[link](example)' },
+    { pageNum: 5, y: 600, text: 'At top' },
+  ])
+  assert.ok(result.includes('### ***Section*** · Page 4'))
+  assert.ok(result.includes('## Comments\n\n### Page 2\n\n- &lt;Note&gt;  \n  \\[link\\](example)'))
+  assert.ok(result.indexOf('At top') < result.indexOf('At bottom'))
+})

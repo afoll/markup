@@ -38,7 +38,7 @@ function SearchBar({ onRecognize, recognizing }: { onRecognize: () => void, reco
     <div
       role="search"
       aria-label="Find in document"
-      className="absolute top-16 right-4 z-40 flex w-[478px] max-w-[calc(100vw-2rem)] animate-fade-in flex-wrap items-center gap-1 rounded-xl border border-black/10 bg-white p-2 shadow-soft-lg"
+      className="absolute top-2 right-2 z-40 flex w-[478px] max-w-[calc(100%-1rem)] animate-fade-in flex-wrap items-center gap-1 rounded-xl border border-black/10 bg-white p-2 shadow-soft-lg"
       onKeyDown={event => {
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
           event.preventDefault()
@@ -54,7 +54,7 @@ function SearchBar({ onRecognize, recognizing }: { onRecognize: () => void, reco
         }
       }}
     >
-      <div className="mr-1 flex min-w-0 flex-1 items-center gap-2 rounded-md bg-gray-100 px-2 py-1.5 text-gray-500 ring-1 ring-inset ring-gray-200 focus-within:ring-2 focus-within:ring-blue-500">
+      <div className="mr-1 flex min-w-[175px] flex-1 items-center gap-2 rounded-md bg-gray-100 px-2 py-1.5 text-gray-500 ring-1 ring-inset ring-gray-200 focus-within:ring-2 focus-within:ring-blue-500">
         {isSearching ? <LoaderCircle size={15} className="shrink-0 animate-spin" /> : <Search size={15} className="shrink-0" />}
         <input
           ref={input}

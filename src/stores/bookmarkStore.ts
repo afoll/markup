@@ -1,5 +1,10 @@
 import { create } from 'zustand'
-import type { Bookmark, BookmarkStore } from '../types'
+import type { CSSProperties } from 'react'
+import type { Bookmark, BookmarkStore, BookmarkStyle } from '../types'
+
+export function bookmarkTitleStyle({ color, bold, italic }: BookmarkStyle): CSSProperties {
+  return { color, fontWeight: bold ? 700 : 500, fontStyle: italic ? 'italic' : 'normal' }
+}
 
 function indexBookmarks(data: Bookmark[]) {
   const bookmarksByPage = new Map<number, string[]>()
@@ -16,10 +21,9 @@ export const useBookmarkStore = create<BookmarkStore>((set, get) => ({
   ...indexBookmarks([]),
   isDirty: false,
 
-  addBookmark: (pageNum, title, note, fraction) => {
+  addBookmark: data => {
     const bookmark = {
-      id: crypto.randomUUID(), pageNum, title: title.trim() || `Page ${pageNum}`,
-      note: note?.trim(), fraction, order: get().bookmarks.size, timestamp: Date.now(),
+      ...data, id: crypto.randomUUID(), order: get().bookmarks.size, timestamp: Date.now(),
     }
     set({ ...indexBookmarks([...get().bookmarks.values(), bookmark]), isDirty: true })
   },

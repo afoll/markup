@@ -9,7 +9,6 @@ export const useHighlightStore = create<HighlightStore>((set, get) => ({
   highlights: new Map(),
   highlightsByPage: new Map(),
   currentColor: 'yellow',
-  highlightMode: false,
   isDirty: false,
   selectedHighlightId: null,
 
@@ -45,11 +44,10 @@ export const useHighlightStore = create<HighlightStore>((set, get) => ({
     for (const h of data) highlightsByPage.set(h.pageNum, [...highlightsByPage.get(h.pageNum) || [], h.id])
     set({
       highlights: new Map(data.map(h => [h.id, h])), highlightsByPage,
-      isDirty: false, selectedHighlightId: null, highlightMode: false,
+      isDirty: false, selectedHighlightId: null,
     })
   },
 
-  setHighlightMode: highlightMode => set({ highlightMode }),
   setCurrentColor: currentColor => set({ currentColor }),
   setSelectedHighlight: selectedHighlightId => set({ selectedHighlightId }),
   getHighlightsForPage: page => (get().highlightsByPage.get(page) || []).map(id => get().highlights.get(id)!),

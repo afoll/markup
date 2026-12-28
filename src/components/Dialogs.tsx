@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
-import { useUIStore } from '../stores/uiStore'
-import { useBookmarkStore } from '../stores/bookmarkStore'
+import { useUIStore, type BookmarkDraft } from '../stores/uiStore'
+import { bookmarkTitleStyle, useBookmarkStore } from '../stores/bookmarkStore'
+import type { BookmarkStyle } from '../types'
+import BookmarkFormat from './BookmarkFormat'
+import CommentEditor from './CommentEditor'
 import { modifier } from '../hooks/useKeyboardShortcuts'
 import { useDocumentStore } from '../stores/documentStore'
 import { useViewStore } from '../stores/viewStore'
@@ -33,7 +36,9 @@ const shortcuts: [string, string, boolean?][] = [
   ['New window', 'N'], ['Open in new window', 'Shift + N'], ['Find in document', 'F'],
   ['Select current match in Find', 'Enter'], ['Highlight selection or toggle mode', 'H'], ['Add bookmark', 'B'],
   ['Show highlights', 'Shift + H'], ['Show bookmarks', 'Shift + B'],
-  ['Toggle sidebar', '\\'], ['Toggle toolbar', 'Shift + T'], ['Save annotations', 'S'],
+  ['Add a comment', 'M'], ['Show comments', 'Shift + M'],
+  ['Toggle navigation', '\\'], ['Toggle annotations', 'Shift + \\'],
+  ['Toggle toolbar', 'Shift + T'], ['Save annotations', 'S'],
   ['Zoom in / out', '+ / −'], ['Actual size', '0'], ['Fit width / page / height', '1 / 2 / 3'],
   ['Export notes', 'E'], ['Undo', 'Z'], ['Redo', 'Shift + Z'],
   ['Previous / next page', '← / →', true], ['First / last page', 'Home / End', true],
@@ -50,7 +55,7 @@ function ExportPdfDialog() {
         const remember = new FormData(event.currentTarget).has('remember')
         void recognize(complete ? 'all' : 'existing', remember, true)
       }}>
-        <p className="text-gray-600">Save a copy with all the original pages and an invisible text layer. Markup notes and highlights stay in the app.</p>
+        <p className="text-gray-600">Save a copy with all the original pages and an invisible text layer. Bookmarks, comments and highlights stay in Markup.</p>
         {count ? <>
           <p>Markup has recognized text on {count} {count === 1 ? 'page' : 'pages'}.</p>
           <label className="flex items-start gap-2">
@@ -104,9 +109,52 @@ function RecognitionDialog() {
         <p className="text-xs text-gray-500">Recognition can make mistakes. Check quotes against the original page.</p>
         <div className="flex items-center justify-end gap-3">
           {recognized.size > 0 && <button type="button" className="mr-auto text-red-600 text-xs" onClick={() => {
-            if (confirm('Clear recognized text for this PDF? Bookmarks and highlights will be kept.')) void clearRecognition()
+            if (confirm('Clear recognized text for this PDF? Your annotations will be kept.')) void clearRecognition()
           }}>Clear recognized text</button>}
           <button className="primary">Recognize</button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+function BookmarkEditor({ editor }: { editor: BookmarkDraft }) {
+  const { color, bold, italic } = editor
+  const [style, setStyle] = useState<BookmarkStyle>({ color, bold, italic })
+  const close = () => useUIStore.setState({ editor: null })
+  return (
+    <Dialog title={editor.id ? 'Edit bookmark' : 'Add bookmark'} close={close}>
+      <form className="space-y-4" onSubmit={event => {
+        event.preventDefault()
+        const data = new FormData(event.currentTarget)
+        const title = String(data.get('title')).trim() || `Page ${editor.pageNum}`
+        const note = String(data.get('note')).trim()
+        const { addBookmark, updateBookmark } = useBookmarkStore.getState()
+        if (editor.id) updateBookmark(editor.id, { title, note, ...style })
+        else addBookmark({ pageNum: editor.pageNum, fraction: editor.fraction, title, note, ...style })
+        close()
+      }}>
+        <div>
+          <label className="block mb-1.5">Title
+            <input className="field mt-1.5" autoFocus name="title" maxLength={240}
+              style={bookmarkTitleStyle(style)} defaultValue={editor.title} placeholder={`Page ${editor.pageNum}`}
+              onKeyDown={event => {
+                if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+                const key = event.key.toLowerCase()
+                if (key !== 'b' && key !== 'i') return
+                event.preventDefault()
+                const field = key === 'b' ? 'bold' : 'italic'
+                setStyle({ ...style, [field]: style[field] ? undefined : true })
+              }} />
+          </label>
+          <BookmarkFormat value={style} change={patch => setStyle({ ...style, ...patch })} custom />
+        </div>
+        <label className="block">Note <span className="text-gray-500">(optional)</span>
+          <textarea className="field mt-1.5 resize-none" name="note" rows={3} defaultValue={editor.note} />
+        </label>
+        <div className="flex items-center justify-between">
+          <span className="text-gray-500">Page {editor.pageNum}</span>
+          <button className="primary">{editor.id ? 'Save changes' : 'Add bookmark'}</button>
         </div>
       </form>
     </Dialog>
@@ -131,35 +179,7 @@ export default function Dialogs() {
   )
   if (recognitionDialog === 'export') return <ExportPdfDialog />
   if (recognitionDialog === 'recognize') return <RecognitionDialog />
-  if (editor) {
-    const close = () => useUIStore.setState({ editor: null })
-    return (
-      <Dialog key="editor" title={editor.id ? 'Edit bookmark' : 'Add bookmark'} close={close}>
-        <form className="space-y-4" onSubmit={event => {
-          event.preventDefault()
-          const data = new FormData(event.currentTarget)
-          const title = String(data.get('title')).trim() || `Page ${editor.pageNum}`
-          const note = String(data.get('note')).trim()
-          const { addBookmark, updateBookmark } = useBookmarkStore.getState()
-          if (editor.id) updateBookmark(editor.id, { title, note })
-          else addBookmark(editor.pageNum, title, note, editor.fraction)
-          close()
-        }}>
-          <label className="block">Title
-            <input className="field mt-1.5" autoFocus name="title" maxLength={240}
-              defaultValue={editor.title} placeholder={`Page ${editor.pageNum}`} />
-          </label>
-          <label className="block">Note <span className="text-gray-500">(optional)</span>
-            <textarea className="field mt-1.5 resize-none" name="note" rows={4} defaultValue={editor.note} />
-          </label>
-          <div className="flex items-center justify-between">
-            <span className="text-gray-500">Page {editor.pageNum}</span>
-            <button className="primary">{editor.id ? 'Save changes' : 'Add bookmark'}</button>
-          </div>
-        </form>
-      </Dialog>
-    )
-  }
+  if (editor) return 'title' in editor ? <BookmarkEditor editor={editor} /> : <CommentEditor editor={editor} />
   if (showShortcuts) return (
     <Dialog key="shortcuts" title="Keyboard shortcuts" close={() => useUIStore.setState({ shortcuts: false })}>
       <dl className="text-[13px] max-h-[calc(100vh-9rem)] overflow-y-auto pr-1">

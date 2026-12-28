@@ -1,6 +1,7 @@
 import { readDocument, useDocumentStore } from '../stores/documentStore'
 import { useHighlightStore } from '../stores/highlightStore'
 import { useBookmarkStore } from '../stores/bookmarkStore'
+import { useCommentStore } from '../stores/commentStore'
 import { useViewStore } from '../stores/viewStore'
 import { notify, showError, useUIStore } from '../stores/uiStore'
 import { formatNotes } from './markdown'
@@ -33,9 +34,10 @@ export async function exportNotes() {
   if (!fileName || !fileUrl) return
   const bookmarks = [...useBookmarkStore.getState().bookmarks.values()]
   const highlights = [...useHighlightStore.getState().highlights.values()]
-  if (!bookmarks.length && !highlights.length) return notify('Add a bookmark or highlight to export your notes.')
+  const comments = [...useCommentStore.getState().comments.values()]
+  if (!bookmarks.length && !highlights.length && !comments.length) return notify('Add a bookmark, comment or highlight to export your notes.')
   try {
-    const saved = await window.electronAPI!.exportMarkdown(fileUrl, formatNotes(fileName, bookmarks, highlights))
+    const saved = await window.electronAPI!.exportMarkdown(fileUrl, formatNotes(fileName, bookmarks, highlights, comments))
     if (saved) notify('Notes exported to Markdown')
   } catch (error) {
     showError(error)
@@ -70,7 +72,8 @@ async function openDocument(path: string) {
 
 async function canClose() {
   const name = useDocumentStore.getState().fileName
-  if (useUIStore.getState().editor && !confirm('Discard the unfinished bookmark in ' + name + '?')) return false
+  const { editor } = useUIStore.getState()
+  if (editor && !confirm(`Discard the unfinished ${'title' in editor ? 'bookmark' : 'comment'} in ${name}?`)) return false
   const task = useRecognition.getState().task
   if (task?.saving) return false
   if (task && !confirm('Cancel text recognition in ' + name + ' and close?')) return false

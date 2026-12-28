@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTextSelection } from '../../hooks/useTextSelection'
 import { useDocumentStore } from '../../stores/documentStore'
 import { useHighlightStore } from '../../stores/highlightStore'
+import { useUIStore } from '../../stores/uiStore'
 import { useViewStore } from '../../stores/viewStore'
 import FloatingColorPicker from '../FloatingColorPicker/FloatingColorPicker'
 import { pageIndexAt, pageLayout, positionAt, restorePosition, visiblePages, type ScrollState, type Point } from './pageLayout'
@@ -20,8 +21,8 @@ function Reader({ numPages }: { numPages: number }) {
   const zoom = useViewStore(state => state.zoom)
   const navigation = useViewStore(state => state.navigation)
   const currentColor = useHighlightStore(state => state.currentColor)
-  const highlightMode = useHighlightStore(state => state.highlightMode)
-  const { picker, onColorSelect, onClose } = useTextSelection(containerRef)
+  const tool = useUIStore(state => state.tool)
+  const { picker, onColorSelect, onComment, onClose } = useTextSelection(containerRef)
 
   useLayoutEffect(() => {
     const element = containerRef.current!
@@ -144,7 +145,7 @@ function Reader({ numPages }: { numPages: number }) {
         role="region"
         aria-label="PDF document"
         tabIndex={0}
-        data-highlighting={highlightMode}
+        data-highlighting={tool === 'highlight'}
       >
         <div className="relative" style={{ width: layout.width, height: layout.height }}>
           {size.width > 0 && size.height > 0 && visiblePages(layout, top).map(({ pageNumber, scale, ...box }) => (
@@ -167,11 +168,20 @@ function Reader({ numPages }: { numPages: number }) {
           ))}
         </div>
       </div>
+      {tool === 'comment' && (
+        <div className="absolute bottom-5 inset-x-0 z-30 flex justify-center pointer-events-none" role="status">
+          <div className="flex items-center gap-3 px-4 py-2 bg-gray-800 text-white text-[13px] rounded-lg shadow-soft-lg">
+            Click anywhere on a page to add a comment
+            <kbd className="bg-gray-700">Esc</kbd>
+          </div>
+        </div>
+      )}
       {picker && (
         <FloatingColorPicker
           position={picker.position}
           selectedColor={currentColor}
           onColorSelect={onColorSelect}
+          onComment={onComment}
           onClose={onClose}
         />
       )}

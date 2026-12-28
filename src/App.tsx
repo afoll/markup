@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { AlertCircle, FileDown, LoaderCircle, X } from 'lucide-react'
 import Toolbar from './components/Toolbar/Toolbar'
 import PDFViewer from './components/PDFViewer/PDFViewer'
@@ -7,7 +7,7 @@ import SearchBar from './components/SearchBar/SearchBar'
 import AnnotationMenu from './components/AnnotationMenu'
 import Welcome from './components/Welcome'
 import Dialogs from './components/Dialogs'
-import { useUIStore, showError } from './stores/uiStore'
+import { useUIStore, panelLayout, showError } from './stores/uiStore'
 import { useSearchStore } from './stores/searchStore'
 import { useDocumentStore } from './stores/documentStore'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
@@ -31,13 +31,20 @@ function RecognitionProgress() {
 }
 
 export default function App() {
-  const { sidebarOpen, loading, saveError, error, menu, notice } = useUIStore()
+  const ui = useUIStore()
+  const { loading, saveError, error, menu, notice } = ui
+  const panels = panelLayout(ui)
   const recognizing = useRecognition(s => !!s.task)
   const searchActive = useSearchStore(s => s.isActive)
   const pdf = useDocumentStore(s => s.pdfDocument)
   const fileName = useDocumentStore(s => s.fileName)
   const [dropping, setDropping] = useState(false)
   useKeyboardShortcuts()
+  useLayoutEffect(() => {
+    const resize = () => useUIStore.setState({ viewportWidth: window.innerWidth })
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
 
   return (
     <div className="flex flex-col h-screen select-none" onDragOver={event => {
@@ -57,10 +64,13 @@ export default function App() {
           <>
             <Toolbar key={pdf.loadingTask.docId} />
             <main className="flex flex-1 overflow-hidden">
-              {sidebarOpen && <Sidebar key={pdf.loadingTask.docId} />}
-              <PDFViewer />
+              {panels.navigation && <Sidebar side="navigation" maxWidth={panels.maxWidth} />}
+              <div className="relative flex min-w-0 flex-1">
+                <PDFViewer />
+                {searchActive && <SearchBar onRecognize={showRecognition} recognizing={recognizing} />}
+              </div>
+              {panels.annotations && <Sidebar side="annotations" maxWidth={panels.maxWidth} />}
             </main>
-            {searchActive && <SearchBar onRecognize={showRecognition} recognizing={recognizing} />}
             <RecognitionProgress />
             {menu && <AnnotationMenu />}
           </>

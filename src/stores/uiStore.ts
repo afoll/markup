@@ -1,44 +1,78 @@
 import { create } from 'zustand'
-import type { SidebarTab, Bookmark } from '../types'
+import type { NavigationTab, AnnotationTab, Panel, Bookmark } from '../types'
+import type { CommentDraft } from './commentStore'
 import { getSelectionPosition, useViewStore } from './viewStore'
 
-type BookmarkDraft = Pick<Bookmark, 'title' | 'note' | 'pageNum' | 'fraction'> & { id?: string }
+export type BookmarkDraft = Omit<Bookmark, 'id' | 'timestamp' | 'order'> & { id?: string }
+type MenuType = 'highlight' | 'bookmark' | 'comment'
 type UI = {
   sidebarOpen: boolean
-  sidebarTab: SidebarTab
+  sidebarTab: NavigationTab
   sidebarWidth: number
+  annotationsOpen: boolean
+  annotationsTab: AnnotationTab
+  annotationsWidth: number
+  activePanel: Panel
+  viewportWidth: number
   toolbarVisible: boolean
   loading: boolean
   error: string | null
   saveError: string | null
   password: { retry: boolean, respond: (password: string | null) => void } | null
-  editor: BookmarkDraft | null
+  editor: BookmarkDraft | CommentDraft | null
+  tool: 'highlight' | 'comment' | null
   shortcuts: boolean
   recognitionDialog: false | 'recognize' | 'export'
   notice: string | null
-  menu: { type: 'highlight' | 'bookmark', id: string, x: number, y: number } | null
-  toggleSidebar: () => void
-  setSidebarTab: (sidebarTab: SidebarTab) => void
-  setSidebarWidth: (width: number) => void
+  menu: { type: MenuType, id: string, x: number, y: number } | null
+  togglePanel: (panel: Panel) => void
+  setSidebarTab: (tab: NavigationTab | AnnotationTab) => void
+  setPanelWidth: (panel: Panel, width: number) => void
+}
+
+// A narrow window temporarily shows only the most recently used panel.
+// Keep both open preferences and preferred widths intact through a resize.
+export function panelLayout(ui: UI) {
+  const compact = ui.viewportWidth < 810 && ui.sidebarOpen && ui.annotationsOpen
+  const navigation = ui.sidebarOpen && (!compact || ui.activePanel === 'navigation')
+  const annotations = ui.annotationsOpen && (!compact || ui.activePanel === 'annotations')
+  const available = ui.viewportWidth - (navigation && annotations ? 360 : 0)
+  return { navigation, annotations, maxWidth: Math.min(440, Math.floor(available / 2)) }
 }
 
 export const useUIStore = create<UI>(set => ({
   sidebarOpen: false,
   sidebarTab: 'thumbnails',
   sidebarWidth: 266,
+  annotationsOpen: false,
+  annotationsTab: 'highlights',
+  annotationsWidth: 288,
+  activePanel: 'navigation',
+  viewportWidth: window.innerWidth,
   toolbarVisible: true,
   loading: false,
   error: null,
   saveError: null,
   password: null,
   editor: null,
+  tool: null,
   shortcuts: false,
   recognitionDialog: false,
   notice: null,
   menu: null,
-  toggleSidebar: () => set(s => ({ sidebarOpen: !s.sidebarOpen })),
-  setSidebarTab: sidebarTab => set({ sidebarTab, sidebarOpen: true }),
-  setSidebarWidth: width => set({ sidebarWidth: Math.max(225, Math.min(width, 440)) }),
+  togglePanel: panel => set(s => {
+    const visible = panelLayout(s)[panel]
+    return panel === 'navigation'
+      ? { sidebarOpen: !visible, activePanel: visible ? 'annotations' : 'navigation' }
+      : { annotationsOpen: !visible, activePanel: visible ? 'navigation' : 'annotations' }
+  }),
+  setSidebarTab: tab => set(tab === 'thumbnails' || tab === 'bookmarks'
+    ? { sidebarTab: tab, sidebarOpen: true, activePanel: 'navigation' }
+    : { annotationsTab: tab, annotationsOpen: true, activePanel: 'annotations' }),
+  setPanelWidth: (panel, width) => {
+    const size = Math.max(225, Math.min(width, 440))
+    set(panel === 'navigation' ? { sidebarWidth: size } : { annotationsWidth: size })
+  },
 }))
 
 export function showError(err: unknown) {
@@ -61,10 +95,15 @@ export function newBookmark() {
   const pageNum = selection?.page ?? currentPage
   const fraction = selection?.fraction ?? (position.page === pageNum ? position.fraction : 0)
   const title = snippet ? snippet.slice(0, 80) : `Page ${pageNum}`
-  useUIStore.setState({ editor: { pageNum, title, fraction }, menu: null })
+  useUIStore.setState({ editor: { pageNum, title, fraction }, menu: null, tool: null })
 }
 
-export function openMenu(type: 'highlight' | 'bookmark', id: string, event: React.MouseEvent) {
+export function editComment(editor: CommentDraft) {
+  window.getSelection()?.removeAllRanges()
+  useUIStore.setState({ editor, menu: null, tool: null })
+}
+
+export function openMenu(type: MenuType, id: string, event: React.MouseEvent) {
   event.preventDefault()
   const { left, bottom } = event.currentTarget.getBoundingClientRect()
   useUIStore.setState({ menu: { type, id, x: event.clientX || left, y: event.clientY || bottom } })

@@ -1,21 +1,22 @@
 import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import {
   Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File,
-  FolderOpen, GalleryVertical, Highlighter, Keyboard, Minus, PanelLeft, PanelTop,
+  FolderOpen, GalleryVertical, Highlighter, Keyboard, MessageSquarePlus, Minus, PanelLeft, PanelRight, PanelTop,
   Plus, Search, X, FileDown, ScanText, Undo2, Redo2, FileSearch, SquareArrowOutUpRight, AppWindow, Columns2,
 } from 'lucide-react'
 import { useDocumentStore } from '../../stores/documentStore'
 import { useViewStore } from '../../stores/viewStore'
-import { newBookmark, useUIStore } from '../../stores/uiStore'
+import { newBookmark, panelLayout, useUIStore } from '../../stores/uiStore'
 import { useHighlightStore, colors } from '../../stores/highlightStore'
 import { useBookmarkStore } from '../../stores/bookmarkStore'
+import { useCommentStore } from '../../stores/commentStore'
 import { useSearchStore } from '../../stores/searchStore'
 import { chooseDocument, exportNotes } from '../../lib/documentActions'
 import { closeTab, duplicateWindow, moveTabToWindow, useTabs, viewSideBySide } from '../../lib/tabs'
 import { useHistory, changeHistory } from '../../lib/history'
 import { showPdfExport, showRecognition, useRecognition } from '../../lib/recognition'
 import { modifier } from '../../hooks/useKeyboardShortcuts'
-import { highlightSelection } from '../../hooks/useTextSelection'
+import { highlightSelection, startComment, toggleHighlight } from '../../hooks/useTextSelection'
 import { Swatches } from '../FloatingColorPicker/FloatingColorPicker'
 
 function Tool({ label, shortcut, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -97,9 +98,12 @@ export default function Toolbar() {
   const { nextPage, previousPage, setZoom, setViewMode } = useViewStore.getState()
   const { canUndo, canRedo } = useHistory()
   const recognizing = useRecognition(s => !!s.task)
-  const { toggleSidebar, sidebarOpen, toolbarVisible, saveError } = useUIStore()
-  const { currentColor, setCurrentColor, highlightMode, setHighlightMode, isDirty } = useHighlightStore()
+  const ui = useUIStore()
+  const { togglePanel, toolbarVisible, saveError, tool } = ui
+  const panels = panelLayout(ui)
+  const { currentColor, setCurrentColor, isDirty } = useHighlightStore()
   const bookmarkDirty = useBookmarkStore(s => s.isDirty)
+  const commentDirty = useCommentStore(s => s.isDirty)
   const marked = useBookmarkStore(s => !!s.bookmarksByPage.get(currentPage)?.length)
   const isActive = useSearchStore(s => s.isActive)
   const openSearch = useSearchStore(s => s.openSearch)
@@ -138,10 +142,10 @@ export default function Toolbar() {
   return (
     <header onMouseLeave={() => { if (!menu) setPeek(false) }}
       className={`${toolbarVisible ? 'relative' : 'absolute inset-x-0 top-0 animate-fade-in'} reader-toolbar z-[45] bg-white h-[54px] flex shrink-0 items-center px-1 md:px-3 md:gap-1 border-b border-black/10 shadow-toolbar`}>
-      <Tool label="Toggle sidebar" aria-expanded={sidebarOpen} shortcut={'\\'} onClick={toggleSidebar}><PanelLeft /></Tool>
+      <Tool label="Toggle navigation" aria-expanded={panels.navigation} shortcut={'\\'} onClick={() => togglePanel('navigation')}><PanelLeft /></Tool>
       <Tool label="Open PDF" shortcut="O" onClick={chooseDocument}><FolderOpen /></Tool>
       <div className="flex-1 min-w-0">
-        {(isDirty || bookmarkDirty) && <span className="max-md:sr-only ml-2 text-xs text-gray-500" role="status">{saveError ? 'Unsaved' : 'Saving…'}</span>}
+        {(isDirty || bookmarkDirty || commentDirty) && <span className="max-md:sr-only ml-2 text-xs text-gray-500" role="status">{saveError ? 'Unsaved' : 'Saving…'}</span>}
       </div>
       <div className="flex items-center md:gap-1">
         <Tool label="Previous page" disabled={currentPage <= spread} onClick={previousPage}><ChevronLeft /></Tool>
@@ -169,8 +173,8 @@ export default function Toolbar() {
       <div className="flex-1 min-w-0" />
       <i className="divider hidden sm:block" />
       <div className="flex items-center relative" data-popover="colors">
-        <Tool label="Highlight mode" shortcut="H" aria-pressed={highlightMode}
-          onMouseDown={e => e.preventDefault()} onClick={() => { if (!highlightSelection()) setHighlightMode(!highlightMode); close() }}>
+        <Tool label="Highlight mode" shortcut="H" aria-pressed={tool === 'highlight'}
+          onMouseDown={e => e.preventDefault()} onClick={() => { toggleHighlight(); close() }}>
           <Highlighter /><span className="absolute bottom-0.5 h-[3px] w-5 rounded" style={{ backgroundColor: colors[currentColor] }} />
         </Tool>
         <Tool label="Highlight color" className="tool !w-5" aria-expanded={menu === 'colors'}
@@ -181,10 +185,13 @@ export default function Toolbar() {
           </div>
         )}
       </div>
+      <Tool label="Add a comment" shortcut="M" aria-pressed={tool === 'comment'}
+        onMouseDown={e => e.preventDefault()} onClick={() => startComment()}><MessageSquarePlus /></Tool>
       <Tool label="Add bookmark" shortcut="B" onClick={newBookmark} onMouseDown={e => e.preventDefault()}>
         <Bookmark className={marked ? 'fill-blue-600 text-blue-600' : ''} />
       </Tool>
       <Tool label="Find in document" shortcut="F" aria-pressed={isActive} onClick={openSearch}><Search /></Tool>
+      <Tool label="Toggle annotations" aria-expanded={panels.annotations} shortcut={'Shift+\\'} onClick={() => togglePanel('annotations')}><PanelRight /></Tool>
       <div className="relative" data-popover="more">
         <Tool label="More options" aria-expanded={menu === 'more'} onClick={() => toggle('more')}><Ellipsis /></Tool>
         {menu === 'more' && <div className="popover top-full mt-2 right-0 w-72 max-h-[calc(100vh-7rem)] overflow-y-auto" onClick={close}>

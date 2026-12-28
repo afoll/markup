@@ -27,10 +27,12 @@ The first run may download Electron. Drag a PDF into the window or press **Ctrl+
 ## Reading and annotation
 
 - Open several PDFs with **Ctrl+O** or drag them into the reader. Use **Ctrl+Tab** to switch tabs without losing your place.
-- Choose **⋯ → View side by side** to see two parts of the same PDF. Each window scrolls and zooms independently. Both share bookmarks, notes and highlights.
+- Choose **⋯ → View side by side** to see two parts of the same PDF. Each window scrolls and zooms independently. Both share bookmarks, notes, comments and highlights.
 - Switch between continuous scrolling, single pages and two-page spreads. Only nearby pages and thumbnails are rendered.
 - Use **Ctrl+F** to find text. Press **Ctrl+Enter** to select a result, then **Ctrl+H** to highlight it or **Ctrl+B** to bookmark the passage.
-- Press **Ctrl+E** to export highlights and bookmark notes. Markup saves annotations locally and leaves the original PDF unchanged.
+- Press **Ctrl+M** and click on the page to pin a comment, or select a passage first. Press **Ctrl+Enter** to save.
+- Navigate pages and bookmarks on the left. Use a bookmark’s **⋯** menu to change the title color, bold or italic. Browse highlights and comments on the right.
+- Press **Ctrl+E** to export highlights, comments and bookmark notes. Markup saves annotations locally and leaves the original PDF unchanged.
 - Choose **⋯ → Save searchable PDF** to make a copy with selectable text. Markup reuses previous OCR and can recognize any remaining scans. Check names, numbers and quotations against the original.
 
 ## Files and privacy

@@ -1,41 +1,54 @@
-import { Bookmark, GalleryVertical, Highlighter } from 'lucide-react'
+import { Bookmark, GalleryVertical, Highlighter, MessageSquareText } from 'lucide-react'
 import { useUIStore } from '../../stores/uiStore'
+import type { Panel } from '../../types'
 import Annotations from './Annotations'
 import ThumbnailsView from './ThumbnailsView'
 
-const tabs = [
+const navigation = [
   ['thumbnails', 'Pages', GalleryVertical],
   ['bookmarks', 'Bookmarks', Bookmark],
-  ['highlights', 'Highlights', Highlighter],
 ] as const
 
-export default function Sidebar() {
-  const { sidebarTab, setSidebarTab, sidebarWidth, setSidebarWidth } = useUIStore()
+const annotations = [
+  ['highlights', 'Highlights', Highlighter],
+  ['comments', 'Comments', MessageSquareText],
+] as const
+
+export default function Sidebar({ side, maxWidth }: { side: Panel, maxWidth: number }) {
+  const ui = useUIStore()
+  const left = side === 'navigation'
+  const tabs = left ? navigation : annotations
+  const selected = left ? ui.sidebarTab : ui.annotationsTab
+  const width = Math.min(left ? ui.sidebarWidth : ui.annotationsWidth, maxWidth)
+  const resize = (value: number) => ui.setPanelWidth(side, Math.min(value, maxWidth))
   return (
-    <aside aria-label="Document sidebar" className="relative h-full shrink-0 flex flex-col bg-[#f8f9fa] border-r border-black/10 animate-slide-in"
-      style={{ width: sidebarWidth, maxWidth: '50vw' }}>
+    <aside aria-label={left ? 'Document navigation' : 'Annotations'}
+      className={`relative h-full shrink-0 flex flex-col bg-[#f8f9fa] border-black/10 ${left ? 'border-r' : 'border-l'} animate-fade-in`}
+      style={{ width }} onPointerDown={() => {
+        if (ui.activePanel !== side) useUIStore.setState({ activePanel: side })
+      }}>
       <div className="flex items-center m-3 mb-2 p-0.5 rounded-lg bg-black/[0.055]">
         {tabs.map(([id, label, Icon]) => (
-          <button key={id} onClick={() => setSidebarTab(id)} aria-pressed={sidebarTab === id}
+          <button key={id} onClick={() => ui.setSidebarTab(id)} aria-pressed={selected === id}
             className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-md text-gray-600 hover:text-black aria-pressed:bg-white aria-pressed:shadow-sm aria-pressed:text-blue-700"
             title={label} aria-label={label}>
             <Icon size={16} />
-            {sidebarWidth >= 319 && <span className="text-xs">{label}</span>}
+            <span className="text-xs">{label}</span>
           </button>
         ))}
       </div>
-      {sidebarTab === 'thumbnails' ? <ThumbnailsView /> : <Annotations key={sidebarTab} type={sidebarTab} />}
-      <div className="absolute -right-1 h-full w-2 cursor-col-resize hover:bg-blue-500/20 z-10"
-        role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Resize sidebar"
-        aria-valuenow={sidebarWidth} aria-valuemin={225} aria-valuemax={440}
+      {selected === 'thumbnails' ? <ThumbnailsView /> : <Annotations key={selected} type={selected} />}
+      <div className={`absolute ${left ? '-right-1' : '-left-1'} h-full w-2 cursor-col-resize hover:bg-blue-500/20 z-30`}
+        role="separator" tabIndex={0} aria-orientation="vertical" aria-label={`Resize ${side}`}
+        aria-valuenow={width} aria-valuemin={225} aria-valuemax={maxWidth}
         onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
         onPointerMove={e => {
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) setSidebarWidth(Math.min(e.clientX, innerWidth / 2))
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) resize(left ? e.clientX : innerWidth - e.clientX)
         }}
         onKeyDown={e => {
           if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return
           e.stopPropagation()
-          setSidebarWidth(sidebarWidth + (e.key === 'ArrowLeft' ? -10 : 10))
+          resize(width + (e.key === 'ArrowLeft' ? -10 : 10) * (left ? 1 : -1))
         }} />
     </aside>
   )

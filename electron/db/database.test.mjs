@@ -14,6 +14,7 @@ const pdf = join('Journal', 'Volume II .. 2026.pdf')
 const original = createHash('sha256').update('original document').digest('hex')
 const replacement = createHash('sha256').update('unrelated document').digest('hex')
 const bookmark = { id: 'a', title: 'Preface', pageNum: 2, order: 1, timestamp: 123 }
+const comment = { id: 'c', text: 'Check the figures.\nPage 12?', pageNum: 2, x: 73.2, y: 480, timestamp: 123 }
 const highlight = {
   id: 'h', text: 'Café', pageNum: 2, color: 'green', timestamp: 456,
   rects: [{ x: 1.5, y: 2.5, width: 32, height: 12 }],
@@ -47,13 +48,15 @@ test('reads the original SQLite schema and saves edits across restarts', t => {
   old.close()
 
   const library = new Library(database)
-  const second = { ...bookmark, id: 'b', note: 'Note\nDraft', order: 0, fraction: 0.35 }
+  const second = { ...bookmark, id: 'b', note: 'Note\nDraft', order: 0, fraction: 0.35,
+    color: '#1d4ed8', bold: true, italic: true }
   try {
     library.identify(pdf, original)
     assert.deepEqual(library.loadBookmarks(pdf), [bookmark])
     assert.deepEqual(library.getSavedPosition(pdf), { page: 1, fraction: 0 })
     library.saveBookmarks(pdf, [bookmark, second])
     library.saveHighlights(pdf, [highlight])
+    saveAnnotations(library, original, { base: library.readAnnotations(original), comments: [comment] })
     library.savePage(pdf, 38, 0.58)
     library.savePreferences({ sidebarOpen: true, color: 'blue' })
     library.savePreferences({ sidebarOpen: false })
@@ -70,6 +73,7 @@ test('reads the original SQLite schema and saves edits across restarts', t => {
     assert.deepEqual(reopened.getSavedPosition(pdf), { page: 38, fraction: 0.58 })
     assert.deepEqual(reopened.loadHighlights(pdf), [highlight])
     assert.deepEqual(reopened.loadBookmarks(pdf), [second, bookmark])
+    assert.deepEqual(openLibrary(reopened, 'moved.pdf', original).annotations.comments, [comment])
   } finally {
     reopened.close()
   }
@@ -224,6 +228,51 @@ test('concurrent title, note and order changes keep their independent edits', t 
   assert.deepEqual(third.bookmarks.slice(0, 2), revised.bookmarks)
   assert.equal(third.bookmarks[2].note, 'Different note')
   assert.notEqual(third.bookmarks[2].id, a.id)
+})
+
+test('two views retain competing comment edits, merge additions and respect deletions', t => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  const { annotations } = openLibrary(db, pdf, original)
+  const base = saveAnnotations(db, original, { base: annotations, comments: [comment] })
+  const one = { ...comment, text: 'First edit' }
+  const two = { ...comment, text: 'Second edit' }
+  saveAnnotations(db, original, { base, comments: [one] })
+  const retained = saveAnnotations(db, original, { base, comments: [] })
+  assert.deepEqual(retained.comments, [one])
+  const both = saveAnnotations(db, original, { base, comments: [two] })
+  assert.deepEqual(both.comments.map(c => c.text), ['First edit', 'Second edit'])
+  assert.notEqual(both.comments[1].id, comment.id)
+  const added = { ...comment, id: 'more', pageNum: 4 }
+  saveAnnotations(db, original, { base: both, comments: [] })
+  assert.deepEqual(saveAnnotations(db, original, { base: both, comments: [...both.comments, added] }).comments, [added])
+})
+
+test('bookmark title, color and emphasis merge independently and can be cleared', t => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  const { annotations } = openLibrary(db, pdf, original)
+  const plain = { ...bookmark, order: 0 }
+  const base = saveAnnotations(db, original, { base: annotations, bookmarks: [plain] })
+  const first = { ...plain, title: 'Start here', bold: true }
+  saveAnnotations(db, original, { base, bookmarks: [first] })
+  const style = { color: '#b91c1c', italic: true }
+  const next = saveAnnotations(db, original, { base, bookmarks: [{ ...plain, ...style }] })
+  assert.deepEqual(next.bookmarks, [{ ...first, ...style }])
+  assert.deepEqual(saveAnnotations(db, original, { base: next, bookmarks: [plain] }).bookmarks, [plain])
+})
+
+test('invalid comment coordinates, empty text and invalid styles roll back the whole save', t => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  const { annotations: base } = openLibrary(db, pdf, original)
+  for (const bad of [{ x: -1 }, { y: Infinity }, { text: ' ' }, { pageNum: 1.5 }]) {
+    assert.throws(() => saveAnnotations(db, original, { base, bookmarks: [bookmark], comments: [{ ...comment, ...bad }] }), /Invalid page comment/)
+  }
+  for (const bad of [{ color: 'url(example)' }, { bold: 'yes' }]) {
+    assert.throws(() => saveAnnotations(db, original, { base, bookmarks: [{ ...bookmark, ...bad }] }), /Invalid bookmark/)
+  }
+  assert.deepEqual(db.readAnnotations(original), base)
 })
 
 test('a failed combined save rolls back the revision and both types of annotation', t => {

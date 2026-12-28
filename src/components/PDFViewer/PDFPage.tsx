@@ -5,6 +5,7 @@ import { useDocumentStore } from '../../stores/documentStore'
 import { pageRaster } from './pageRaster'
 import SearchHighlight from './SearchHighlight'
 import HighlightOverlay from './HighlightOverlay'
+import CommentOverlay from './CommentOverlay'
 import '../../styles/textLayer.css'
 
 interface PDFPageProps {
@@ -160,6 +161,7 @@ function PDFPage({ pageNumber, scale }: PDFPageProps) {
         style={{ '--total-scale-factor': scale * (page?.userUnit ?? 1) } as CSSProperties}
       />
       <HighlightOverlay pageNumber={pageNumber} scale={scale} />
+      <CommentOverlay pageNumber={pageNumber} scale={scale} />
       {layer && textLayerRef.current && (
         <SearchHighlight pageNumber={pageNumber} scale={scale} textLayer={textLayerRef.current} />
       )}

@@ -14,7 +14,17 @@ Choose **Open PDF**, drop one or more PDFs into the window, or pass PDF paths on
 - To position the windows yourself, choose **Open in new window** or press **Ctrl+Shift+N**. You can move the second window to another monitor. A password-protected PDF asks for its password again.
 - Closing a tab leaves the others open. Closing the last PDF returns to the start screen. Closing the window saves and closes all its tabs.
 
-The first open view of a PDF controls the saved reading position. When you close that view, scrolling in the oldest remaining view updates the saved position. Changes to highlights, bookmarks and notes appear in other views of the same document. An incoming edit resets the receiving view's undo history. If two windows change the same bookmark text differently at once, Markup keeps both versions.
+The first open view of a PDF controls the saved reading position. When you close that view, scrolling in the oldest remaining view updates the saved position. Changes to highlights, comments, bookmarks and notes appear in other views of the same document. An incoming edit resets the receiving view's undo history. If two windows change the same comment or bookmark text differently at once, Markup keeps both versions.
+
+## Navigation and annotations
+
+Use **Toggle navigation** on the left of the toolbar for **Pages** and **Bookmarks**. Use **Toggle annotations** near the right end for **Highlights** and **Comments**. Drag the inside edge of either panel to resize it. Narrow windows show the most recently used panel. Widen the window to see both again.
+
+Choose **Add a comment** (the speech bubble with a plus) and click anywhere on a page, including on a scan. To pin a comment beside a passage, select the text and choose the speech bubble beside the highlight colors. Type your comment and choose **Save comment** or press **Ctrl+Enter**. Press **Esc** to cancel.
+
+Click a yellow pin to read, edit or delete the comment. Press **Ctrl+Shift+M** to search comments on the right, then click an entry to jump to the pin. Use the entry’s **⋯** menu to edit or delete it. **Ctrl+Z** undoes a deletion.
+
+To style a bookmark title, open its **⋯** menu on the left. Choose a color, **Bold**, **Italic** or both. Choose **Edit bookmark** for a custom color. In the title field, **Ctrl+B** and **Ctrl+I** toggle bold and italic. The first swatch restores the default color. Formatting applies to the title only.
 
 ## Reading and annotating
 
@@ -22,15 +32,14 @@ The first open view of a PDF controls the saved reading position. When you close
 - Select text and choose a color. For repeated highlights, turn on the highlighter before selecting text. Click a highlight to recolor, copy or delete it.
 - Press **Ctrl+F** to find a word or phrase. Toggle case sensitivity or whole words in the search bar. Press **Ctrl+Enter** to select the current match, then use **Ctrl+C** to copy, **Ctrl+H** to highlight or **Ctrl+B** to bookmark it.
 - Press **Ctrl+B** to bookmark your reading position. Select a passage first to bookmark that passage and use its text as a suggested title. Add a note if you like. Drag bookmarks to change their order, or use the move buttons.
-- Open the sidebar to jump by thumbnail, filter highlights by color or search your saved text and notes. Drag its right edge to resize.
-- Press **Ctrl+E** to save a Markdown file with your bookmarks in sidebar order, notes and highlighted passages grouped by page. Sending someone the PDF alone leaves out your notes.
+- Press **Ctrl+E** to export bookmarks in navigation order, bookmark notes, highlights and comments. Markdown preserves title emphasis and groups comments by page. Title colors and pin positions stay in Markup. Sending someone the PDF alone leaves out your notes.
 - Use **More options** to auto-hide the toolbar. Move the pointer just below the tabs to reveal it or press **Ctrl+Shift+T** to pin it again.
 
 ## Search a scan
 
 Choose **More options → Recognize text** and select the current page or all pages. English text recognition runs locally using the bundled Tesseract engine and skips pages that already have text. You can cancel during a long document. Completed pages remain searchable and selectable. Check quotations against the scan because recognition can make mistakes.
 
-By default, Markup saves recognized text on this computer in the app profile's IndexedDB storage. Uncheck **Save recognized text on this computer** to keep new results only while the PDF is open. Markup uses this temporary mode automatically when it prompts for a PDF password. Use **Clear recognized text** in the same dialog to remove this PDF's recognized text while keeping your highlights and bookmarks.
+By default, Markup saves recognized text on this computer in the app profile's IndexedDB storage. Uncheck **Save recognized text on this computer** to keep new results only while the PDF is open. Markup uses this temporary mode automatically when it prompts for a PDF password. Use **Clear recognized text** in the same dialog to remove this PDF's recognized text while keeping your annotations.
 
 ## Save a searchable PDF
 
@@ -38,7 +47,7 @@ Open the original scan and choose **⋯ → Save searchable PDF…**. Markup reu
 
 For a new scan, you can also use **⋯ → Recognize text…**, select **All pages** and check **Save a searchable PDF when finished**. The separate option to save recognized text on this computer controls Markup's local cache.
 
-The copy keeps all pages, original images and existing PDF text. The invisible text layer makes recognized words searchable, selectable and copyable in other PDF readers. Clear the local cache any time without affecting the exported file. Markup's notes, highlights and bookmarks stay in your library. Export those separately with **Ctrl+E**.
+The copy keeps all pages, original images and existing PDF text. The invisible text layer makes recognized words searchable, selectable and copyable in other PDF readers. Clear the local cache any time without affecting the exported file. Markup's comments, notes, highlights and bookmarks stay in your library. Export those separately with **Ctrl+E**.
 
 Check names, figures and quotes against the page before relying on OCR. Blank or unreadable pages may have no text. Anyone with the exported file can extract the recognized text. Use an unencrypted, unsigned PDF for export. The original file cannot be selected as the destination.
 
@@ -58,8 +67,11 @@ Use Command in place of Ctrl on macOS where the operating system permits.
 | Select the current match and close Find | Ctrl+Enter |
 | Highlight selection, or toggle highlight mode with no selection | Ctrl+H |
 | Add a bookmark | Ctrl+B |
-| Open highlights or bookmarks | Ctrl+Shift+H or Ctrl+Shift+B |
-| Toggle sidebar | `Ctrl+\` |
+| Add a comment | Ctrl+M |
+| Save a comment | Ctrl+Enter |
+| Open highlights, comments or bookmarks | Ctrl+Shift+H, Ctrl+Shift+M or Ctrl+Shift+B |
+| Toggle navigation on the left | `Ctrl+\` |
+| Toggle annotations on the right | `Ctrl+Shift+\` |
 | Toggle toolbar | Ctrl+Shift+T |
 | Undo or redo an annotation edit | Ctrl+Z to undo, Ctrl+Shift+Z or Ctrl+Y to redo |
 | Save pending annotations | Ctrl+S |
@@ -74,7 +86,7 @@ Use Command in place of Ctrl on macOS where the operating system permits.
 
 ## Storage and limits
 
-Markup automatically saves highlights, bookmarks, preferences and reading positions to `markup.db` in Electron's user data directory. On Windows the usual location is `%APPDATA%\Markup\markup.db`. Close the app before backing up this file. The database includes highlighted text and notes in plain text, including those from password-protected PDFs. Document passwords are never saved by Markup.
+Markup automatically saves highlights, bookmarks, comments, preferences and reading positions to `markup.db` in Electron's user data directory. On Windows the usual location is `%APPDATA%\Markup\markup.db`. Close the app before backing up this file. The database includes highlighted text, comments and notes in plain text, including those from password-protected PDFs. Document passwords are never saved by Markup.
 
 Markup matches documents by their file contents. Identical copies share annotations and reading progress, even after a move or rename. A revised PDF with different bytes gets its own record. Undo and redo cover the last 50 annotation edits while a document is open.
 

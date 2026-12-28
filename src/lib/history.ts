@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { useDocumentStore } from '../stores/documentStore'
 import { useBookmarkStore } from '../stores/bookmarkStore'
+import { useCommentStore, type CommentStore } from '../stores/commentStore'
 import { useHighlightStore } from '../stores/highlightStore'
 import { notify, useUIStore } from '../stores/uiStore'
 import type { HighlightStore, BookmarkStore } from '../types'
@@ -10,6 +11,7 @@ import type { HighlightStore, BookmarkStore } from '../types'
 type Edit =
   | Pick<HighlightStore, 'highlights' | 'highlightsByPage'>
   | Pick<BookmarkStore, 'bookmarks' | 'bookmarksByPage'>
+  | Pick<CommentStore, 'comments'>
 
 const past: Edit[] = []
 const future: Edit[] = []
@@ -45,6 +47,9 @@ export function watchHistory() {
   useBookmarkStore.subscribe((s, { bookmarks, bookmarksByPage }) => {
     if (s.isDirty && s.bookmarks !== bookmarks) record({ bookmarks, bookmarksByPage })
   })
+  useCommentStore.subscribe((s, { comments }) => {
+    if (s.isDirty && s.comments !== comments) record({ comments })
+  })
 }
 
 // A whole-map undo must never restore a sibling view's deleted annotations
@@ -65,6 +70,9 @@ export function changeHistory(redo: boolean) {
       const { highlights, highlightsByPage } = useHighlightStore.getState()
       destination.push({ highlights, highlightsByPage })
       useHighlightStore.setState({ ...edit, selectedHighlightId: null, isDirty: true })
+    } else if ('comments' in edit) {
+      destination.push({ comments: useCommentStore.getState().comments })
+      useCommentStore.setState({ ...edit, isDirty: true })
     } else {
       const { bookmarks, bookmarksByPage } = useBookmarkStore.getState()
       destination.push({ bookmarks, bookmarksByPage })

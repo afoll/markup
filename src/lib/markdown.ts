@@ -1,4 +1,4 @@
-import type { Bookmark, Highlight } from '../types'
+import type { Bookmark, Highlight, PageComment } from '../types'
 
 // Treat note contents and PDF text as plain text. A PDF can contain Markdown
 // syntax, raw HTML, or remote image links that must stay inert in an export.
@@ -7,12 +7,13 @@ function literal(text: string) {
     .replace(/[\\`*_{}[\]#|~]/g, '\\$&').replace(/^([+-]) /gm, '\\$1 ')
 }
 
-export function formatNotes(name: string, bookmarks: Bookmark[], highlights: Highlight[]) {
+export function formatNotes(name: string, bookmarks: Bookmark[], highlights: Highlight[], comments: PageComment[] = []) {
   const lines = ['# ' + literal(name), '']
   if (bookmarks.length) {
     lines.push('## Bookmarks', '')
     for (const mark of bookmarks) {
-      lines.push(`### ${literal(mark.title)} · Page ${mark.pageNum}`, '')
+      const emphasis = (mark.bold ? '**' : '') + (mark.italic ? '*' : '')
+      lines.push(`### ${emphasis}${literal(mark.title)}${emphasis} · Page ${mark.pageNum}`, '')
       if (mark.note) lines.push(literal(mark.note).replace(/\r?\n/g, '  \n'), '')
     }
   }
@@ -27,6 +28,17 @@ export function formatNotes(name: string, bookmarks: Bookmark[], highlights: Hig
       const color = h.color.charAt(0).toUpperCase() + h.color.slice(1)
       lines.push(`**${color}** · ${new Date(h.timestamp).toISOString().slice(0, 10)}`, '',
         '> ' + literal(h.text).replace(/\r?\n/g, '\n> '), '')
+    }
+  }
+  if (comments.length) {
+    lines.push('## Comments', '')
+    let page = 0
+    for (const comment of [...comments].sort((a, b) => a.pageNum - b.pageNum || b.y - a.y || a.x - b.x)) {
+      if (comment.pageNum !== page) {
+        page = comment.pageNum
+        lines.push(`### Page ${page}`, '')
+      }
+      lines.push('- ' + literal(comment.text).replace(/\r?\n/g, '  \n  '), '')
     }
   }
   return lines.join('\n')

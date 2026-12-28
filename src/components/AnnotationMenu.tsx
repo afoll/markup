@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { Copy, Pencil, Trash2 } from 'lucide-react'
-import { showError, useUIStore } from '../stores/uiStore'
+import { editComment, showError, useUIStore } from '../stores/uiStore'
+import { useCommentStore } from '../stores/commentStore'
+import BookmarkFormat from './BookmarkFormat'
 import { useHighlightStore } from '../stores/highlightStore'
 import { useBookmarkStore } from '../stores/bookmarkStore'
 import { Swatches } from './FloatingColorPicker/FloatingColorPicker'
@@ -12,7 +14,8 @@ function close() {
 export default function AnnotationMenu() {
   const menu = useUIStore(s => s.menu)
   const { highlights, updateHighlightColor, removeHighlight } = useHighlightStore()
-  const { bookmarks, removeBookmark } = useBookmarkStore()
+  const { bookmarks, removeBookmark, updateBookmark } = useBookmarkStore()
+  const { comments, removeComment } = useCommentStore()
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!menu) return
@@ -33,9 +36,11 @@ export default function AnnotationMenu() {
   const { type, id, x, y } = menu
   const highlight = type === 'highlight' ? highlights.get(id) : undefined
   const bookmark = type === 'bookmark' ? bookmarks.get(id) : undefined
+  const comment = type === 'comment' ? comments.get(id) : undefined
+  const width = bookmark ? 272 : 188
   return (
-    <div ref={panel} className="popover !fixed z-50 w-[188px]" style={{
-      left: Math.min(x, innerWidth - 196), top: Math.min(y, innerHeight - (highlight ? 146 : 96)),
+    <div ref={panel} className="popover !fixed z-50" style={{
+      width, left: Math.min(x, innerWidth - width - 8), top: Math.min(y, innerHeight - (highlight || bookmark ? 150 : 96)),
     }}>
       {highlight && <>
         <Swatches selectedColor={highlight.color} onColorSelect={color => { updateHighlightColor(id, color); close() }} />
@@ -45,14 +50,18 @@ export default function AnnotationMenu() {
           close()
         }}><Copy />Copy text</button>
       </>}
-      {bookmark && (
+      {bookmark && <>
+        <BookmarkFormat value={bookmark} change={patch => updateBookmark(id, patch)} />
+        <hr />
         <button className="menu-item" onClick={() => useUIStore.setState({ editor: bookmark, menu: null })}>
           <Pencil />Edit bookmark
         </button>
-      )}
+      </>}
+      {comment && <button className="menu-item" onClick={() => editComment(comment)}><Pencil />Edit comment</button>}
       <button className="menu-item text-red-600" onClick={() => {
         if (bookmark) removeBookmark(id)
         if (highlight) removeHighlight(id)
+        if (comment) removeComment(id)
         close()
       }}><Trash2 />Delete {type}</button>
     </div>

@@ -15,7 +15,22 @@ export interface HighlightRecord {
   timestamp: number
 }
 
-export interface BookmarkRecord {
+export interface CommentRecord {
+  id: string
+  pageNum: number
+  x: number
+  y: number
+  text: string
+  timestamp: number
+}
+
+export interface BookmarkStyle {
+  color?: string
+  bold?: boolean
+  italic?: boolean
+}
+
+export interface BookmarkRecord extends BookmarkStyle {
   id: string
   pageNum: number
   fraction?: number
@@ -35,12 +50,14 @@ export interface Annotations {
   revision: number
   highlights: HighlightRecord[]
   bookmarks: BookmarkRecord[]
+  comments: CommentRecord[]
 }
 
 export type AnnotationChanges = {
   base: Annotations
   highlights?: HighlightRecord[]
   bookmarks?: BookmarkRecord[]
+  comments?: CommentRecord[]
 }
 
 export interface WindowTabs {

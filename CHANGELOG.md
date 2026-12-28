@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- Pin a comment to any spot on a page or beside a selection. Find comments by text, edit them in place and include them in Markdown exports.
+- Choose a bookmark title color and toggle bold and italic, including on existing bookmarks.
+- Keep Pages and Bookmarks on the left and Highlights and Comments on the right. Resize or hide either panel independently.
+
 ## 1.3.1
 
 - Smooth small PDF text on standard-density displays and remove colored edges around letters on Windows.

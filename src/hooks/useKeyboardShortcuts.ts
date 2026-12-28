@@ -2,13 +2,12 @@ import { useEffect } from 'react'
 import { useViewStore } from '../stores/viewStore'
 import { newBookmark, useUIStore } from '../stores/uiStore'
 import { useSearchStore } from '../stores/searchStore'
-import { useHighlightStore } from '../stores/highlightStore'
 import { useDocumentStore } from '../stores/documentStore'
 import { chooseDocument, exportNotes } from '../lib/documentActions'
 import { closeTab, cycleTab, duplicateWindow, newTab, newWindow } from '../lib/tabs'
 import { changeHistory } from '../lib/history'
 import { saveAnnotations } from '../lib/persistence'
-import { highlightSelection } from './useTextSelection'
+import { startComment, toggleHighlight } from './useTextSelection'
 
 export const modifier = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
@@ -19,7 +18,6 @@ function onKey(event: KeyboardEvent) {
   const mod = event.ctrlKey || event.metaKey
   const view = useViewStore.getState()
   const search = useSearchStore.getState()
-  const marks = useHighlightStore.getState()
   const input = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement
   const action = (run: () => unknown) => {
     event.preventDefault()
@@ -48,10 +46,11 @@ function onKey(event: KeyboardEvent) {
       case 's': return action(saveAnnotations)
       case 'h': return action(() => {
         if (event.shiftKey) ui.setSidebarTab('highlights')
-        else if (!highlightSelection()) marks.setHighlightMode(!marks.highlightMode)
+        else toggleHighlight()
       })
+      case 'm': return action(() => event.shiftKey ? ui.setSidebarTab('comments') : startComment())
       case 'b': return action(event.shiftKey ? () => ui.setSidebarTab('bookmarks') : newBookmark)
-      case '\\': return action(ui.toggleSidebar)
+      case '\\': case '|': return action(() => ui.togglePanel(event.shiftKey ? 'annotations' : 'navigation'))
       case '+': case '=': return action(() => view.setZoom(view.zoom + 10))
       case '-': return action(() => view.setZoom(view.zoom - 10))
       case '0': return action(() => view.setZoom(100))
@@ -63,10 +62,14 @@ function onKey(event: KeyboardEvent) {
   if (key === 'escape') {
     if (ui.menu) return action(() => useUIStore.setState({ menu: null }))
     if (ui.error) return action(() => useUIStore.setState({ error: null }))
+    if (ui.tool === 'comment') return action(() => useUIStore.setState({ tool: null }))
     if (!window.getSelection()?.isCollapsed) return action(() => window.getSelection()?.removeAllRanges())
     if (search.isActive) return action(search.closeSearch)
-    if (marks.highlightMode) return action(() => marks.setHighlightMode(false))
-    if (ui.sidebarOpen) return action(ui.toggleSidebar)
+    if (ui.tool === 'highlight') return action(() => useUIStore.setState({ tool: null }))
+    if (ui.sidebarOpen || ui.annotationsOpen) {
+      const side = ui.sidebarOpen && ui.annotationsOpen ? ui.activePanel : ui.sidebarOpen ? 'navigation' : 'annotations'
+      return action(() => ui.togglePanel(side))
+    }
     if (!ui.toolbarVisible) return action(() => useUIStore.setState({ toolbarVisible: true }))
   }
   if (input || mod || event.altKey || event.shiftKey) return

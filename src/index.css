@@ -35,7 +35,7 @@
   }
   .tool svg { @apply w-[18px] h-[18px]; stroke-width: 1.75; }
   @media (width < 640px) {
-    .reader-toolbar .tool { width: 28px; }
+    .reader-toolbar .tool { width: 26px; }
   }
   .divider { @apply w-px h-5 bg-black/10 mx-2; }
   .primary {
@@ -51,6 +51,12 @@
     @apply flex items-center gap-2.5 px-2.5 py-2 w-full rounded-md hover:bg-gray-100 aria-pressed:text-blue-700 aria-pressed:bg-blue-50;
   }
   .menu-item svg { @apply w-4 h-4; }
+  .comment-pin {
+    @apply absolute z-10 grid place-items-center h-6 w-6 rounded-lg border border-amber-600/60 bg-amber-200 text-amber-950 shadow-soft hover:bg-amber-300;
+  }
+  .comment-pin[data-editing-comment], .comment-pin[data-selected], .comment-pin:focus-visible {
+    @apply bg-amber-300 ring-2 ring-amber-600 ring-offset-1 z-[11];
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

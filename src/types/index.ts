@@ -2,6 +2,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import type { BookmarkRecord as Bookmark, HighlightRecord as Highlight, HighlightColor, PDFRect } from '../../electron/api'
 export type { Bookmark, Highlight, HighlightColor, PDFRect }
+export type { BookmarkStyle, CommentRecord as PageComment } from '../../electron/api'
 
 // PDF Types
 export interface PageDimensions {
@@ -61,8 +62,6 @@ export interface HighlightStore {
   highlights: Map<string, Highlight>
   highlightsByPage: Map<number, string[]>
   currentColor: HighlightColor
-  highlightMode: boolean
-  setHighlightMode: (enabled: boolean) => void
   isDirty: boolean
   selectedHighlightId: string | null
 
@@ -80,7 +79,7 @@ export interface BookmarkStore {
   bookmarksByPage: Map<number, string[]>
   isDirty: boolean
 
-  addBookmark: (pageNum: number, title: string, note?: string, fraction?: number) => void
+  addBookmark: (bookmark: Omit<Bookmark, 'id' | 'timestamp' | 'order'>) => void
   removeBookmark: (id: string) => void
   updateBookmark: (id: string, updates: Partial<Omit<Bookmark, 'id' | 'timestamp'>>) => void
   reorderBookmarks: (bookmarkIds: string[]) => void
@@ -114,4 +113,6 @@ export interface SearchStore {
   toggleWholeWord: () => void
 }
 
-export type SidebarTab = 'thumbnails' | 'bookmarks' | 'highlights'
+export type NavigationTab = 'thumbnails' | 'bookmarks'
+export type AnnotationTab = 'highlights' | 'comments'
+export type Panel = 'navigation' | 'annotations'

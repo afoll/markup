@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { useHighlightStore } from '../stores/highlightStore'
+import { editComment, useUIStore } from '../stores/uiStore'
 import type { HighlightColor, PDFRect } from '../types'
 
 interface SelectionPart {
@@ -71,6 +72,24 @@ export function highlightSelection() {
   return true
 }
 
+export function toggleHighlight() {
+  const { tool } = useUIStore.getState()
+  if (!highlightSelection()) useUIStore.setState({ tool: tool === 'highlight' ? null : 'highlight' })
+}
+
+export function startComment(selection = readSelection()) {
+  if (!selection) {
+    const { tool } = useUIStore.getState()
+    useUIStore.setState({ tool: tool === 'comment' ? null : 'comment', menu: null })
+    return
+  }
+  const { pageNum, rects } = selection.parts[0]
+  const scale = Number(document.querySelector<HTMLElement>(`[data-page="${pageNum}"]`)?.dataset.scale) || 1
+  const { x, y, height } = rects[0]
+  // Put the marker beside the selected line so it leaves the words legible.
+  editComment({ pageNum, x: Math.max(0, x - 16 / scale), y: y + height / 2, text: '' })
+}
+
 export function useTextSelection(containerRef: RefObject<HTMLDivElement>) {
   const [picker, setPicker] = useState<SelectionData | null>(null)
   useEffect(() => {
@@ -91,8 +110,7 @@ export function useTextSelection(containerRef: RefObject<HTMLDivElement>) {
       timer = window.setTimeout(() => {
         const data = readSelection()
         if (!data) return
-        const { highlightMode, currentColor } = useHighlightStore.getState()
-        if (highlightMode) applySelection(data, currentColor)
+        if (useUIStore.getState().tool === 'highlight') applySelection(data, useHighlightStore.getState().currentColor)
         else setPicker(data)
       }, 0)
     }
@@ -131,6 +149,10 @@ export function useTextSelection(containerRef: RefObject<HTMLDivElement>) {
 
   return {
     picker,
+    onComment: () => {
+      if (picker) startComment(picker)
+      setPicker(null)
+    },
     onColorSelect: (color: HighlightColor) => {
       if (picker) applySelection(picker, color)
       setPicker(null)

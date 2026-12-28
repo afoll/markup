@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Check } from 'lucide-react'
+import { Check, MessageSquarePlus } from 'lucide-react'
 import { colors } from '../../stores/highlightStore'
 import type { HighlightColor } from '../../types'
 
@@ -22,8 +22,8 @@ export function Swatches({ selectedColor, onColorSelect }: SwatchProps) {
   )
 }
 
-export default function FloatingColorPicker({ position, onClose, ...props }: SwatchProps & {
-  position: { x: number, y: number }, onClose: () => void
+export default function FloatingColorPicker({ position, onClose, onComment, ...props }: SwatchProps & {
+  position: { x: number, y: number }, onClose: () => void, onComment: () => void
 }) {
   useEffect(() => {
     const outside = (e: PointerEvent) => {
@@ -34,11 +34,14 @@ export default function FloatingColorPicker({ position, onClose, ...props }: Swa
   }, [onClose])
 
   return (
-    <div className="color-picker popover !fixed z-50" style={{
-      left: Math.min(window.innerWidth - 192, Math.max(8, position.x - 92)),
+    <div className="color-picker popover !fixed z-50 flex items-center" style={{
+      left: Math.min(window.innerWidth - 240, Math.max(8, position.x - 112)),
       top: position.y > 66 ? position.y - 58 : position.y + 26,
     }}>
       <Swatches {...props} />
+      <span className="divider !mx-1" />
+      <button className="tool" title="Comment on selection" aria-label="Comment on selection"
+        onMouseDown={e => e.preventDefault()} onClick={onComment}><MessageSquarePlus /></button>
     </div>
   )
 }

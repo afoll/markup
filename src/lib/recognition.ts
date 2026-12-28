@@ -41,7 +41,7 @@ export async function clearRecognition() {
     if (pdfDocument !== useDocumentStore.getState().pdfDocument) return
     useDocumentStore.setState({ recognized: new Set(), pageTexts: new Map(), temporaryText: new Map() })
     refreshSearch()
-    notify('Recognized text cleared. Your highlights and bookmarks are saved.')
+    notify('Recognized text cleared. Your annotations are saved.')
   } catch (error) {
     showError(error)
   }
