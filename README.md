@@ -28,20 +28,21 @@ The first run may download Electron. Drag a PDF into the window or press **Ctrl+
 
 - Choose **⋯ → Appearance** for Light, Dark or System. In dark mode you can keep PDF pages in their original colors while the surrounding controls stay dark.
 - Open several PDFs with **Ctrl+O** or drag them into the reader. Use **Ctrl+Tab** to switch tabs without losing your place.
-- Choose **⋯ → View side by side** to see two parts of the same PDF. Each window scrolls and zooms independently. Both share bookmarks, notes, comments and highlights.
+- Choose **⋯ → View side by side** to see two parts of the same PDF. Each window scrolls and zooms independently. Both share annotations and bookmarks.
 - Switch between continuous scrolling, single pages and two-page spreads. Only nearby pages and thumbnails are rendered.
-- Use **Ctrl+F** to find text. Press **Ctrl+Enter** to select a result, then **Ctrl+H** to highlight it or **Ctrl+B** to bookmark the passage.
+- Use **Ctrl+F** to find text, **Ctrl+Enter** to select a result and **Ctrl+B** to bookmark the passage.
+- Select text to highlight (**Ctrl+H**), underline (**Ctrl+U**) or strike through (**Ctrl+Shift+X**). Click a mark to change its style or color.
 - Press **Ctrl+M** and click on the page to pin a comment, or select a passage first. Press **Ctrl+Enter** to save.
-- Navigate pages and bookmarks on the left. Use a bookmark’s **⋯** menu to change the title color, bold or italic. Browse highlights and comments on the right.
-- Press **Ctrl+Shift+S** to [save an annotated PDF](docs/reader.md#save-an-annotated-pdf) with highlights, comments and bookmarks. You can include bookmark notes and recognized text. The original stays unchanged.
-- Press **Ctrl+E** to export highlights, comments, bookmarks and notes as Markdown.
+- Navigate pages and bookmarks on the left. Use a bookmark’s **⋯** menu to change the title color, bold or italic. Browse **Text marks** and **Comments** on the right.
+- Press **Ctrl+Shift+S** to [save an annotated PDF](docs/reader.md#save-an-annotated-pdf) with the text marks, comments and bookmarks you choose. You can include bookmark notes and recognized text. The original stays unchanged.
+- Press **Ctrl+E** to export text marks, comments, bookmarks and notes as Markdown.
 - Choose **⋯ → Save searchable PDF** to make a copy with selectable text. Markup reuses previous OCR and can recognize any remaining scans. Check names, numbers and quotations against the original.
 
 ## Files and privacy
 
 Each local PDF can be up to 500 MB. Text recognition runs on the device. Identical copies share annotations, even after a move or rename. Revised files have separate records. Both PDF export options require an unsigned, unencrypted document.
 
-Markup keeps paths, highlights and notes in a local SQLite database, including passages from protected files. Recognized text is cached locally by default for documents that open without a password prompt. See [storage and limits](docs/reader.md#storage-and-limits) before sharing files or backing up your library.
+Markup keeps paths, marked passages and notes in a local SQLite database, including passages from protected files. Recognized text is cached locally by default for documents that open without a password prompt. See [storage and limits](docs/reader.md#storage-and-limits) before sharing files or backing up your library.
 
 ## Build and verify
 

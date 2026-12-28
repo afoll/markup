@@ -1,14 +1,14 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import type { Annotations } from '../../electron/api'
-import type { BookmarkStyle, PDFRect } from '../types'
-import { colors } from './highlightColors.ts'
+import type { BookmarkStyle, PDFRect, TextMarkStyle } from '../types'
+import { colors, lineColors } from './highlightColors.ts'
 
 export type AnnotationSelection = Omit<Annotations, 'revision'> & { includeBookmarkNotes: boolean }
 type Viewport = ReturnType<PDFPageProxy['getViewport']>
 type Mark = { pageNum: number, text: string, timestamp: number }
 export type Box = [number, number, number, number]
 export interface PdfAnnotations {
-  highlights: (Mark & { color: string, quads: number[][] })[]
+  highlights: (Mark & { style: TextMarkStyle, color: string, quads: number[][] })[]
   comments: (Mark & { box: Box, rotation: number })[]
   bookmarks: (BookmarkStyle & { title: string, pageNum: number, point: number[] })[]
 }
@@ -74,11 +74,12 @@ export async function prepareAnnotations(pdf: PDFDocumentProxy, selection: Annot
   return {
     bookmarks: outline,
     comments: notes,
-    highlights: highlights.map(({ pageNum, text, timestamp, color, rects }) => {
+    highlights: highlights.map(({ pageNum, text, timestamp, color, rects, style }) => {
       const view = views.get(pageNum)!
       const quads = rects.map(rect => quad(view, rect)).filter(points => points !== null)
-      if (!quads.length) throw Error(`A highlight falls outside page ${pageNum}. Check it before sharing.`)
-      return { pageNum, text, timestamp, color: colors[color], quads }
+      if (!quads.length) throw Error(`A text mark falls outside page ${pageNum}. Check it before sharing.`)
+      const ink = style === 'highlight' ? colors[color] : lineColors[color]
+      return { pageNum, text, timestamp, color: ink, quads, style }
     }),
   }
 }

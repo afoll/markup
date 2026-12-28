@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { Appearance } from '../../electron/api'
-import type { NavigationTab, AnnotationTab, Panel, Bookmark } from '../types'
+import type { NavigationTab, AnnotationTab, Panel, Bookmark, TextMarkStyle } from '../types'
 import type { CommentDraft } from './commentStore'
 import { getSelectionPosition, useViewStore } from './viewStore'
 
@@ -21,7 +21,7 @@ type UI = {
   saveError: string | null
   password: { retry: boolean, respond: (password: string | null) => void } | null
   editor: BookmarkDraft | CommentDraft | null
-  tool: 'highlight' | 'comment' | null
+  tool: TextMarkStyle | 'comment' | null
   shortcuts: boolean
   pdfDialog: false | 'recognize' | 'searchable' | 'annotated' | 'appearance'
   appearance: Appearance

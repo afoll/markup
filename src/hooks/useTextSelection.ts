@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { useHighlightStore } from '../stores/highlightStore'
 import { editComment, useUIStore } from '../stores/uiStore'
-import type { HighlightColor, PDFRect } from '../types'
+import type { HighlightColor, PDFRect, TextMarkStyle } from '../types'
 
 interface SelectionPart {
   pageNum: number
@@ -58,23 +58,23 @@ function readSelection(): SelectionData | null {
   return parts.length && position ? { parts, position } : null
 }
 
-function applySelection({ parts }: SelectionData, color: HighlightColor) {
-  const { addHighlight, setCurrentColor } = useHighlightStore.getState()
-  setCurrentColor(color)
-  for (const part of parts) addHighlight({ ...part, color })
+function applySelection({ parts }: SelectionData, style: TextMarkStyle, color = useHighlightStore.getState().currentColor) {
+  const { addHighlight, setCurrentColor, currentColor } = useHighlightStore.getState()
+  if (color !== currentColor) setCurrentColor(color)
+  for (const part of parts) addHighlight({ ...part, color, style })
   window.getSelection()?.removeAllRanges()
 }
 
-export function highlightSelection() {
+export function markSelection(style: TextMarkStyle) {
   const data = readSelection()
   if (!data) return false
-  applySelection(data, useHighlightStore.getState().currentColor)
+  applySelection(data, style)
   return true
 }
 
-export function toggleHighlight() {
+export function toggleMark(style: TextMarkStyle) {
   const { tool } = useUIStore.getState()
-  if (!highlightSelection()) useUIStore.setState({ tool: tool === 'highlight' ? null : 'highlight' })
+  if (!markSelection(style)) useUIStore.setState({ tool: tool === style ? null : style })
 }
 
 export function startComment(selection = readSelection()) {
@@ -110,7 +110,8 @@ export function useTextSelection(containerRef: RefObject<HTMLDivElement>) {
       timer = window.setTimeout(() => {
         const data = readSelection()
         if (!data) return
-        if (useUIStore.getState().tool === 'highlight') applySelection(data, useHighlightStore.getState().currentColor)
+        const { tool } = useUIStore.getState()
+        if (tool && tool !== 'comment') applySelection(data, tool)
         else setPicker(data)
       }, 0)
     }
@@ -153,8 +154,8 @@ export function useTextSelection(containerRef: RefObject<HTMLDivElement>) {
       if (picker) startComment(picker)
       setPicker(null)
     },
-    onColorSelect: (color: HighlightColor) => {
-      if (picker) applySelection(picker, color)
+    onMark: (style: TextMarkStyle, color?: HighlightColor) => {
+      if (picker) applySelection(picker, style, color)
       setPicker(null)
     },
     onClose: () => setPicker(null),

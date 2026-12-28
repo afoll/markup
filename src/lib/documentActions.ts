@@ -35,7 +35,7 @@ export async function exportNotes() {
   const bookmarks = [...useBookmarkStore.getState().bookmarks.values()]
   const highlights = [...useHighlightStore.getState().highlights.values()]
   const comments = [...useCommentStore.getState().comments.values()]
-  if (!bookmarks.length && !highlights.length && !comments.length) return notify('Add a bookmark, comment or highlight to export your notes.')
+  if (!bookmarks.length && !highlights.length && !comments.length) return notify('Add a bookmark, comment or text mark to export your notes.')
   try {
     const saved = await window.electronAPI!.exportMarkdown(fileUrl, formatNotes(fileName, bookmarks, highlights, comments))
     if (saved) notify('Notes exported to Markdown')

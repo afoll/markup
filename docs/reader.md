@@ -20,11 +20,11 @@ In dark mode, Markup darkens PDF pages and thumbnails for reading. This can chan
 - To position the windows yourself, choose **Open in new window** or press **Ctrl+Shift+N**. You can move the second window to another monitor. A password-protected PDF asks for its password again.
 - Closing a tab leaves the others open. Closing the last PDF returns to the start screen. Closing the window saves and closes all its tabs.
 
-The first open view of a PDF controls the saved reading position. When you close that view, scrolling in the oldest remaining view updates the saved position. Changes to highlights, comments, bookmarks and notes appear in other views of the same document. An incoming edit resets the receiving view's undo history. If two windows change the same comment or bookmark text differently at once, Markup keeps both versions.
+The first open view of a PDF controls the saved reading position. When you close that view, scrolling in the oldest remaining view updates the saved position. Changes to text marks, comments, bookmarks and notes appear in other views of the same document. An incoming edit resets the receiving view's undo history. If two windows change the same comment or bookmark text differently at once, Markup keeps both versions.
 
 ## Navigation and annotations
 
-Use **Toggle navigation** on the left of the toolbar for **Pages** and **Bookmarks**. Use **Toggle annotations** near the right end for **Highlights** and **Comments**. Drag the inside edge of either panel to resize it. Narrow windows show the most recently used panel. Widen the window to see both again.
+Use **Toggle navigation** on the left of the toolbar for **Pages** and **Bookmarks**. Use **Toggle annotations** near the right end for **Text marks** and **Comments**. Drag the inside edge of either panel to resize it. Narrow windows show the most recently used panel. Widen the window to see both again.
 
 Choose **Add a comment** (the speech bubble with a plus) and click anywhere on a page, including on a scan. To pin a comment beside a passage, select the text and choose the speech bubble beside the highlight colors. Type your comment and choose **Save comment** or press **Ctrl+Enter**. Press **Esc** to cancel.
 
@@ -35,22 +35,25 @@ To style a bookmark title, open its **⋯** menu on the left. Choose a color, **
 ## Reading and annotating
 
 - Use **Page layout** to switch between continuous scrolling, single pages and two-page spreads. Click the zoom percentage for fit options, presets or a custom value from 25% to 500%.
-- Select text and choose a color. For repeated highlights, turn on the highlighter before selecting text. Click a highlight to recolor, copy or delete it.
-- Press **Ctrl+F** to find a word or phrase. Toggle case sensitivity or whole words in the search bar. Press **Ctrl+Enter** to select the current match, then use **Ctrl+C** to copy, **Ctrl+H** to highlight or **Ctrl+B** to bookmark it.
+- Select a passage to open the popup. Choose a color to highlight the text, **U** to underline it or the crossed-out **S** to strike it through. These tools work on recognized text too.
+- To mark several passages, choose a tool before selecting text. Press **Esc** to stop. The arrow beside the tools lets you pick a color for future marks. In narrow windows, the arrow also opens the tool list. Lines use deeper shades on white paper for visibility.
+- Click any mark to switch between highlight, underline and strikethrough, change its color, copy the passage or delete it. Use **Ctrl+Z** to undo.
+- Open **Text marks** with **Ctrl+Shift+H**. Filter by style or color, search the marked passages and select an entry to jump to it. Its **⋯** menu has the same controls as clicking the mark on the page.
+- Press **Ctrl+F** to find a word or phrase. Toggle case sensitivity or whole words in the search bar. Press **Ctrl+Enter** to select the current match. You can then copy it with **Ctrl+C**, bookmark it with **Ctrl+B** or use a [keyboard shortcut](#keyboard-shortcuts) to mark it.
 - Press **Ctrl+B** to bookmark your reading position. Select a passage first to bookmark that passage and use its text as a suggested title. Add a note if you like. Drag bookmarks to change their order, or use the move buttons.
-- Press **Ctrl+E** to export bookmarks in navigation order, bookmark notes, highlights and comments to Markdown. Markdown preserves title emphasis and groups comments by page.
+- Press **Ctrl+E** to export bookmarks in navigation order, bookmark notes, text marks and comments to Markdown. Markdown preserves title emphasis and lists marked passages by page with their style and color.
 - Use **More options** to auto-hide the toolbar. Move the pointer just below the tabs to reveal it or press **Ctrl+Shift+T** to pin it again.
 
 ## Save an annotated PDF
 
 1. Open the document in Markup and choose **⋯ → Save annotated PDF…** or press **Ctrl+Shift+S**.
-2. Leave **Highlights**, **Comments** and **Bookmarks** checked to share all three. Uncheck any type you want to omit.
+2. Choose which marks to share. **Highlights**, **Underlines**, **Strikethroughs**, **Comments** and **Bookmarks** each have a separate checkbox.
 3. If you also want to share bookmark notes, select **Add bookmark notes as comments**. Each note appears as a comment near the right edge of the bookmarked page. On scans you can also select **Include recognized text** for pages you have already processed. Both extras start unchecked.
 4. Choose **Save a copy…** and pick a new file name. The suggested name ends in ` - annotated.pdf`. Send that file to your recipient.
 
 Recipients can open comment pins or use the Comments panel in a PDF reader. The Bookmarks or Outline panel lists your bookmarks after any existing chapters. The copy includes title colors, bold and italic. Some preview apps hide comments or ignore bookmark formatting. Try a reader with annotation support if a preview omits them.
 
-Review the copy before sharing. It keeps the source PDF’s existing annotations and bookmarks. People can read highlighted passages and comments, and may be able to edit or remove them. Highlights cannot redact text. Use an unsigned, unencrypted PDF.
+Review the copy before sharing. It keeps the source PDF’s existing annotations and bookmarks. People can read marked passages and comments, and may be able to edit or remove them. Text marks cannot redact text. Use an unsigned, unencrypted PDF.
 
 **Ctrl+S** still saves your work to the local Markup library. Keep editing the original in Markup and export a fresh copy whenever you want to share changes. The exported PDF is a separate document.
 
@@ -85,10 +88,12 @@ Use Command in place of Ctrl on macOS where the operating system permits.
 | Next or previous match in Find | Enter or Shift+Enter |
 | Select the current match and close Find | Ctrl+Enter |
 | Highlight selection, or toggle highlight mode with no selection | Ctrl+H |
+| Underline selection, or toggle underline mode with no selection | Ctrl+U |
+| Strike through selection, or toggle strikethrough mode with no selection | Ctrl+Shift+X |
 | Add a bookmark | Ctrl+B |
 | Add a comment | Ctrl+M |
 | Save a comment | Ctrl+Enter |
-| Open highlights, comments or bookmarks | Ctrl+Shift+H, Ctrl+Shift+M or Ctrl+Shift+B |
+| Open text marks, comments or bookmarks | Ctrl+Shift+H, Ctrl+Shift+M or Ctrl+Shift+B |
 | Toggle navigation on the left | `Ctrl+\` |
 | Toggle annotations on the right | `Ctrl+Shift+\` |
 | Toggle toolbar | Ctrl+Shift+T |
@@ -106,7 +111,7 @@ Use Command in place of Ctrl on macOS where the operating system permits.
 
 ## Storage and limits
 
-Markup automatically saves highlights, bookmarks, comments, preferences and reading positions to `markup.db` in Electron's user data directory. On Windows the usual location is `%APPDATA%\Markup\markup.db`. Close the app before backing up this file. The database includes highlighted text, comments and notes in plain text, including those from password-protected PDFs. Document passwords are never saved by Markup.
+Markup automatically saves highlights, underlines, strikethroughs, bookmarks, comments, preferences and reading positions to `markup.db` in Electron's user data directory. On Windows the usual location is `%APPDATA%\Markup\markup.db`. Close the app before backing up this file. The database includes marked text, comments and notes in plain text, including those from password-protected PDFs. Document passwords are never saved by Markup.
 
 Markup matches documents by their file contents. Identical copies share annotations and reading progress, even after a move or rename. A revised PDF with different bytes gets its own record. Undo and redo cover the last 50 annotation edits while a document is open.
 

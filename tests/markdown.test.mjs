@@ -3,7 +3,7 @@ import test from 'node:test'
 import { formatNotes } from '../src/lib/markdown.ts'
 
 test('exports bookmarks in user order and highlights by page, escaping embedded markup', () => {
-  const highlight = { color: 'blue', timestamp: 0, rects: [{y: 120}] }
+  const highlight = { style: 'highlight', color: 'blue', timestamp: 0, rects: [{y: 120}] }
   const output = formatNotes('My PDF', [
     { title: 'Later', pageNum: 7, note: 'First line\nSecond line' },
     { title: 'Earlier', pageNum: 1 },
@@ -18,6 +18,18 @@ test('exports bookmarks in user order and highlights by page, escaping embedded 
   assert.ok(output.includes('\n> &lt;script&gt;'))
   assert.ok(!output.includes('![image]'))
   assert.equal(formatNotes('A', [], []), '# A\n')
+})
+
+test('mixed text marks keep their style, color and literal text in reading order', () => {
+  const mark = { pageNum: 1, color: 'green', timestamp: 0, text: '~~literal~~' }
+  const result = formatNotes('A', [], [
+    { ...mark, style: 'strikethrough', rects: [{ y: 40 }] },
+    { ...mark, style: 'underline', rects: [{ y: 80 }] },
+    { ...mark, style: 'highlight', rects: [{ y: 60 }] },
+  ])
+  assert.ok(result.includes('## Text marks'))
+  assert.deepEqual(result.match(/Green \w+/g), ['Green underline', 'Green highlight', 'Green strikethrough'])
+  assert.ok(result.includes('> \\~\\~literal\\~\\~'))
 })
 
 test('exports styled titles and comments in reading order with literal text', () => {

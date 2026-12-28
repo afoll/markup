@@ -2,7 +2,7 @@ import {
   PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString,
 } from 'pdf-lib'
 import type { Box, PdfAnnotations } from './annotationGeometry'
-import { highlightOpacity } from './highlightColors.ts'
+import { highlightOpacity, lineOffset, lineWeight } from './highlightColors.ts'
 
 const name = PDFName.of
 const unicode = PDFHexString.fromText
@@ -26,21 +26,39 @@ function bounds(points: number[]): Box {
   return rect
 }
 
-// Appearance streams keep the marks visible in readers that do not
-// synthesize them. The highlight remains one editable annotation across
-// line breaks. Fill all rectangles at once so overlaps do not darken.
-function highlightAppearance(pdf: PDFDocument, rect: Box, quads: number[][], color: number[]) {
+const subtypes = { highlight: 'Highlight', underline: 'Underline', strikethrough: 'StrikeOut' }
+
+// Keep a multi-line passage editable as one annotation. Supply an appearance
+// stream for readers that don't synthesize their own from the quad points.
+function markAppearance(pdf: PDFDocument, rect: Box, mark: PdfAnnotations['highlights'][number], color: number[]) {
   const { context } = pdf
   const [left, bottom, right, top] = rect
-  const commands = ['q', '/Ink gs', color.map(n => n.toFixed(6)).join(' ') + ' rg']
-  for (const quad of quads) {
-    const [x, y, x2, y2] = bounds(quad)
-    commands.push([x - left, y - bottom, x2 - x, y2 - y].map(n => n.toFixed(5)).join(' ') + ' re')
+  const { style, quads } = mark
+  const ink = color.map(n => n.toFixed(6)).join(' ')
+  const commands = ['q']
+  if (style === 'highlight') {
+    commands.push('/Ink gs', ink + ' rg')
+    for (const quad of quads) {
+      const [x, y, x2, y2] = bounds(quad)
+      commands.push([x - left, y - bottom, x2 - x, y2 - y].map(n => n.toFixed(5)).join(' ') + ' re')
+    }
+    commands.push('f') // Fill once so adjacent rectangles don't darken where they overlap.
+  } else {
+    commands.push(ink + ' RG')
+    const offset = lineOffset[style]
+    const point = (x: number, y: number, bx: number, by: number) =>
+      (x + (bx - x) * offset - left).toFixed(5) + ' ' + (y + (by - y) * offset - bottom).toFixed(5)
+    for (const [x1, y1, x2, y2, x3, y3, x4, y4] of quads) {
+      // Follow both edges from displayed top to bottom. The page's rotation
+      // can make these edges horizontal in the original PDF coordinates.
+      const width = Math.hypot(x3 - x1, y3 - y1) * lineWeight
+      commands.push(width.toFixed(5) + ' w', point(x1, y1, x3, y3) + ' m', point(x2, y2, x4, y4) + ' l S')
+    }
   }
-  commands.push('f', 'Q')
+  commands.push('Q')
   return context.register(context.flateStream(commands.join('\n'), {
     Type: 'XObject', Subtype: 'Form', BBox: [0, 0, right - left, top - bottom],
-    Resources: { ExtGState: { Ink: { Type: 'ExtGState', BM: 'Multiply', ca: highlightOpacity } } },
+    Resources: style === 'highlight' ? { ExtGState: { Ink: { Type: 'ExtGState', BM: 'Multiply', ca: highlightOpacity } } } : {},
   }))
 }
 
@@ -121,8 +139,9 @@ export function addAnnotations(pdf: PDFDocument, data: PdfAnnotations) {
     const rect = bounds(points)
     const color = rgb(mark.color)
     attach(mark.pageNum, context.obj({
-      ...common(mark), Subtype: 'Highlight', Rect: rect, QuadPoints: points, C: color, CA: highlightOpacity,
-      AP: { N: highlightAppearance(pdf, rect, mark.quads, color) },
+      ...common(mark), Subtype: subtypes[mark.style], Rect: rect, QuadPoints: points, C: color,
+      CA: mark.style === 'highlight' ? highlightOpacity : 1,
+      AP: { N: markAppearance(pdf, rect, mark, color) },
     }))
   }
   for (const mark of data.comments) {

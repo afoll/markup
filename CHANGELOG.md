@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- Underline selected text with **Ctrl+U** or strike it through with **Ctrl+Shift+X**. Each tool also works on recognized text and can stay on for repeated selections.
+- Click a mark to change its style or color. Filter highlights, underlines and strikethroughs by style or color in the right-hand **Text marks** panel.
+- Choose which types of marks to include in an annotated PDF. Other PDF readers can display them as standard annotations. Markdown exports identify the style of each marked passage.
+
 ## 1.6.0
 
 - Fix a white window that could appear while resizing a PDF, including a second view or a tab moved to its own window.

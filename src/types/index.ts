@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import type { BookmarkRecord as Bookmark, HighlightRecord as Highlight, HighlightColor, PDFRect } from '../../electron/api'
+export type { TextMarkStyle } from '../../electron/api'
 export type { Bookmark, Highlight, HighlightColor, PDFRect }
 export type { BookmarkStyle, CommentRecord as PageComment } from '../../electron/api'
 
@@ -67,7 +68,7 @@ export interface HighlightStore {
 
   addHighlight: (highlight: Omit<Highlight, 'id' | 'timestamp'>) => void
   removeHighlight: (id: string) => void
-  updateHighlightColor: (id: string, color: HighlightColor) => void
+  updateHighlight: (id: string, patch: Partial<Pick<Highlight, 'color' | 'style'>>) => void
   setCurrentColor: (color: HighlightColor) => void
   replaceHighlights: (data: Highlight[]) => void
   setSelectedHighlight: (id: string | null) => void

@@ -22,7 +22,7 @@ function Reader({ numPages }: { numPages: number }) {
   const navigation = useViewStore(state => state.navigation)
   const currentColor = useHighlightStore(state => state.currentColor)
   const tool = useUIStore(state => state.tool)
-  const { picker, onColorSelect, onComment, onClose } = useTextSelection(containerRef)
+  const { picker, onMark, onComment, onClose } = useTextSelection(containerRef)
 
   useLayoutEffect(() => {
     const element = containerRef.current!
@@ -142,7 +142,7 @@ function Reader({ numPages }: { numPages: number }) {
         role="region"
         aria-label="PDF document"
         tabIndex={0}
-        data-highlighting={tool === 'highlight'}
+        data-highlighting={!!tool && tool !== 'comment'}
       >
         <div className="relative" style={{ width: layout.width, height: layout.height }}>
           {width > 0 && height > 0 && visiblePages(layout, top).map(({ pageNumber, scale, ...box }) => (
@@ -177,7 +177,7 @@ function Reader({ numPages }: { numPages: number }) {
         <FloatingColorPicker
           position={picker.position}
           selectedColor={currentColor}
-          onColorSelect={onColorSelect}
+          onMark={onMark}
           onComment={onComment}
           onClose={onClose}
         />

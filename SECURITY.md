@@ -9,9 +9,9 @@ In private, include the version or commit, operating system, affected workflow, 
 ## Local data
 
 - Markup runs PDF rendering and English OCR on your computer. The release build bundles the workers, fonts and recognition model. Installing dependencies and building from source require downloads.
-- The SQLite library holds paths, content fingerprints, highlights, bookmarks, comments, notes, preferences and reading positions in plain text. Clearing the recent list hides entries while leaving their library records intact. Highlighted passages can include content from password-protected PDFs.
+- The SQLite library holds paths, content fingerprints, text marks, bookmarks, comments, notes, preferences and reading positions in plain text. Clearing the recent list hides entries while leaving their library records intact. Marked passages can include content from password-protected PDFs.
 - Recognized text can be saved in the app profile using IndexedDB. Turn off local saving to keep new results in memory. Password prompts automatically disable the persistent OCR cache for that document. See the [reader guide](docs/reader.md) for clearing saved recognition data.
-- Annotated copies retain the source PDF’s contents, metadata and existing annotations. Shared highlights include their selected text. Shared comments include their full text. Bookmark notes and cached OCR are opt-in for this export. Highlights cannot redact information.
+- Annotated copies retain the source PDF’s contents, metadata and existing annotations. Shared highlights, underlines and strikethroughs include their selected text. Shared comments include their full text. Bookmark notes and cached OCR are opt-in for this export. Text marks cannot redact information.
 - A searchable copy includes an extractable text layer. Markdown exports include the selected text, notes and comments. Review exported files before sharing.
 
 ## Dependency review

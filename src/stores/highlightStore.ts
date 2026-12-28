@@ -30,10 +30,12 @@ export const useHighlightStore = create<HighlightStore>((set, get) => ({
     set({ highlights, highlightsByPage, isDirty: true, selectedHighlightId: null })
   },
 
-  updateHighlightColor: (id, color) => {
+  updateHighlight: (id, patch) => {
     const highlight = get().highlights.get(id)
     if (!highlight) return
-    set({ highlights: new Map(get().highlights).set(id, { ...highlight, color }), isDirty: true })
+    const updated = { ...highlight, ...patch }
+    if (updated.color === highlight.color && updated.style === highlight.style) return
+    set({ highlights: new Map(get().highlights).set(id, updated), isDirty: true })
   },
 
   replaceHighlights: data => {

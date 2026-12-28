@@ -8,7 +8,7 @@ import { closeTab, cycleTab, duplicateWindow, newTab, newWindow } from '../lib/t
 import { changeHistory } from '../lib/history'
 import { saveAnnotations } from '../lib/persistence'
 import { showAnnotatedExport } from '../lib/pdfTasks'
-import { startComment, toggleHighlight } from './useTextSelection'
+import { startComment, toggleMark } from './useTextSelection'
 
 export const modifier = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
@@ -47,8 +47,10 @@ function onKey(event: KeyboardEvent) {
       case 's': return action(event.shiftKey ? showAnnotatedExport : saveAnnotations)
       case 'h': return action(() => {
         if (event.shiftKey) ui.setSidebarTab('highlights')
-        else toggleHighlight()
+        else toggleMark('highlight')
       })
+      case 'u': if (!input && !event.shiftKey) return action(() => toggleMark('underline')); return
+      case 'x': if (!input && event.shiftKey) return action(() => toggleMark('strikethrough')); return
       case 'm': return action(() => event.shiftKey ? ui.setSidebarTab('comments') : startComment())
       case 'b': return action(event.shiftKey ? () => ui.setSidebarTab('bookmarks') : newBookmark)
       case '\\': case '|': return action(() => ui.togglePanel(event.shiftKey ? 'annotations' : 'navigation'))
@@ -66,7 +68,7 @@ function onKey(event: KeyboardEvent) {
     if (ui.tool === 'comment') return action(() => useUIStore.setState({ tool: null }))
     if (!window.getSelection()?.isCollapsed) return action(() => window.getSelection()?.removeAllRanges())
     if (search.isActive) return action(search.closeSearch)
-    if (ui.tool === 'highlight') return action(() => useUIStore.setState({ tool: null }))
+    if (ui.tool) return action(() => useUIStore.setState({ tool: null }))
     if (ui.sidebarOpen || ui.annotationsOpen) {
       const side = ui.sidebarOpen && ui.annotationsOpen ? ui.activePanel : ui.sidebarOpen ? 'navigation' : 'annotations'
       return action(() => ui.togglePanel(side))

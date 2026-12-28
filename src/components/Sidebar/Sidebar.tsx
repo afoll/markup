@@ -10,7 +10,7 @@ const navigation = [
 ] as const
 
 const annotations = [
-  ['highlights', 'Highlights', Highlighter],
+  ['highlights', 'Text marks', Highlighter],
   ['comments', 'Comments', MessageSquareText],
 ] as const
 

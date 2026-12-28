@@ -18,6 +18,7 @@ interface FileRecord {
 
 function validateHighlight(mark: HighlightRecord) {
   if (!['yellow', 'green', 'blue', 'pink', 'orange'].includes(mark.color)
+      || !['highlight', 'underline', 'strikethrough'].includes(mark.style)
       || !Array.isArray(mark.rects) || mark.rects.length === 0
       || !mark.rects.every(r => r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0)) {
     throw new Error('Invalid highlight data. The saved annotations have been left intact.')
@@ -108,6 +109,9 @@ export class Library {
       }
       if (!columns.some(c => c.name === 'annotation_revision')) {
         this.db.exec('ALTER TABLE files ADD COLUMN annotation_revision INTEGER NOT NULL DEFAULT 0')
+      }
+      if (!this.db.prepare('PRAGMA table_info(highlights)').all().some(c => c.name === 'style')) {
+        this.db.exec("ALTER TABLE highlights ADD COLUMN style TEXT NOT NULL DEFAULT 'highlight'")
       }
       const bookmarkColumns = new Set(this.db.prepare('PRAGMA table_info(bookmarks)').all().map(c => c.name))
       if (!bookmarkColumns.has('fraction')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN fraction REAL')
@@ -273,12 +277,12 @@ export class Library {
     if (highlights) {
       this.db.prepare('DELETE FROM highlights WHERE file_id = ?').run(id)
       const insert = this.db.prepare(`
-        INSERT INTO highlights (id, file_id, page_num, text, color, rects, timestamp)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO highlights (id, file_id, page_num, text, color, style, rects, timestamp)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const mark of highlights) {
         validateHighlight(mark)
-        insert.run(mark.id, id, mark.pageNum, mark.text, mark.color, JSON.stringify(mark.rects), mark.timestamp)
+        insert.run(mark.id, id, mark.pageNum, mark.text, mark.color, mark.style, JSON.stringify(mark.rects), mark.timestamp)
       }
     }
     if (bookmarks) {
@@ -322,7 +326,7 @@ export class Library {
 
   private readHighlights(fileId: number) {
     const rows = this.db.prepare(`
-      SELECT id, page_num AS pageNum, text, color, rects, timestamp
+      SELECT id, page_num AS pageNum, text, color, style, rects, timestamp
       FROM highlights WHERE file_id = ? ORDER BY timestamp
     `).all(fileId) as unknown as Array<Omit<HighlightRecord, 'rects'> & { rects: string }>
     return rows.map(row => validateHighlight({ ...row, rects: JSON.parse(row.rects) }))

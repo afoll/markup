@@ -14,7 +14,7 @@ const bookmark = {
 }
 const comment = { pageNum: 1, x: 214, y: 202, text: 'How about Café?\n第二行', timestamp }
 const highlight = {
-  pageNum: 1, text: 'Two lines', color: 'pink', timestamp,
+  pageNum: 1, text: 'Two lines', color: 'pink', style: 'highlight', timestamp,
   rects: [{ x: 30, y: 180, width: 134, height: 16 }, { x: 30, y: 156, width: 63, height: 16 }],
 }
 const empty = { highlights: [], comments: [], bookmarks: [], includeBookmarkNotes: false }
@@ -90,6 +90,48 @@ test('rotated and cropped pages preserve multi-line highlights, comment anchors 
       assert.ok(green(140, 187) < 220 && green(40, 165) < 220)
       assert.equal(green(140, 165), 255)
       assert.equal(green(40, 175), 255)
+    } finally {
+      pdf.canvasFactory.destroy(surface)
+    }
+  }
+})
+
+test('native underlines and strikeouts follow the displayed text on cropped, rotated pages', async t => {
+  const doc = await PDFDocument.create()
+  const highlights = []
+  for (const [index, rotation] of [0, 90, 180, 270].entries()) {
+    const page = doc.addPage([320, 430])
+    page.setCropBox(20, 30, 260, 360)
+    page.setRotation(degrees(rotation))
+    page.node.set(PDFName.of('UserUnit'), doc.context.obj(1.5))
+    const pageNum = index + 1
+    highlights.push({ ...highlight, pageNum, style: 'underline', color: 'blue' })
+    highlights.push({ ...highlight, pageNum, style: 'strikethrough',
+      rects: highlight.rects.map(rect => ({ ...rect, x: rect.x + 160 })) })
+  }
+  const pdf = await copy(t, await doc.save(), { highlights })
+  for (let number = 1; number <= pdf.numPages; number++) {
+    const page = await pdf.getPage(number)
+    const marks = await page.getAnnotations()
+    assert.deepEqual(marks.map(m => m.subtype), ['Underline', 'StrikeOut'])
+    for (const mark of marks) {
+      assert.ok(mark.hasAppearance)
+      assert.equal(mark.contentsObj.str, highlight.text)
+      assert.equal(mark.quadPoints.length, 16)
+    }
+    const view = page.getViewport({ scale: 3 })
+    const surface = pdf.canvasFactory.create(view.width, view.height)
+    try {
+      await page.render({ canvas: surface.canvas, viewport: view }).promise
+      const pixel = (x, y) => [...surface.context.getImageData(3 * x, view.height - 3 * y, 1, 1).data].slice(0, 3)
+      for (const y of [180, 156]) {
+        assert.deepEqual(pixel(40, y + 1.5), [...marks[0].color])
+        assert.deepEqual(pixel(40, y + 7.5), [255, 255, 255])
+        assert.deepEqual(pixel(200, y + 7.5), [...marks[1].color])
+        assert.deepEqual(pixel(200, y + 1.5), [255, 255, 255])
+      }
+      assert.deepEqual(pixel(140, 157.5), [255, 255, 255])
+      assert.deepEqual(pixel(300, 163.5), [255, 255, 255])
     } finally {
       pdf.canvasFactory.destroy(surface)
     }

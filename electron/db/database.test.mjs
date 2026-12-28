@@ -16,7 +16,7 @@ const replacement = createHash('sha256').update('unrelated document').digest('he
 const bookmark = { id: 'a', title: 'Preface', pageNum: 2, order: 1, timestamp: 123 }
 const comment = { id: 'c', text: 'Check the figures.\nPage 12?', pageNum: 2, x: 73.2, y: 480, timestamp: 123 }
 const highlight = {
-  id: 'h', text: 'Café', pageNum: 2, color: 'green', timestamp: 456,
+  id: 'h', text: 'Café', pageNum: 2, color: 'green', style: 'highlight', timestamp: 456,
   rects: [{ x: 1.5, y: 2.5, width: 32, height: 12 }],
 }
 
@@ -41,13 +41,19 @@ test('reads the original SQLite schema and saves edits across restarts', t => {
     CREATE TABLE bookmarks (id TEXT PRIMARY KEY, file_id INTEGER NOT NULL, page_num INTEGER NOT NULL,
       title TEXT NOT NULL, note TEXT, order_index INTEGER NOT NULL, timestamp INTEGER NOT NULL,
       FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE);
+    CREATE TABLE highlights (id TEXT PRIMARY KEY, file_id INTEGER NOT NULL, page_num INTEGER NOT NULL,
+      text TEXT NOT NULL, color TEXT NOT NULL, rects TEXT NOT NULL, timestamp INTEGER NOT NULL,
+      FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE);
   `)
   old.prepare('INSERT INTO files (file_url, file_name, last_opened) VALUES (?, ?, 1)')
     .run(pdf, 'Volume II .. 2026.pdf')
   old.exec("INSERT INTO bookmarks VALUES ('a', 1, 2, 'Preface', NULL, 1, 123)")
+  old.prepare("INSERT INTO highlights VALUES ('h', 1, 2, 'Café', 'green', ?, 456)").run(JSON.stringify(highlight.rects))
   old.close()
 
   const library = new Library(database)
+  const marks = [highlight, { ...highlight, id: 'u', style: 'underline', timestamp: 457 },
+    { ...highlight, id: 's', style: 'strikethrough', timestamp: 458 }]
   const second = { ...bookmark, id: 'b', note: 'Note\nDraft', order: 0, fraction: 0.35,
     color: '#1d4ed8', bold: true, italic: true }
   try {
@@ -55,7 +61,8 @@ test('reads the original SQLite schema and saves edits across restarts', t => {
     assert.deepEqual(library.loadBookmarks(pdf), [bookmark])
     assert.deepEqual(library.getSavedPosition(pdf), { page: 1, fraction: 0 })
     library.saveBookmarks(pdf, [bookmark, second])
-    library.saveHighlights(pdf, [highlight])
+    assert.deepEqual(library.loadHighlights(pdf), [highlight])
+    library.saveHighlights(pdf, marks)
     saveAnnotations(library, original, { base: library.readAnnotations(original), comments: [comment] })
     library.savePage(pdf, 38, 0.58)
     library.savePreferences({ sidebarOpen: true, color: 'blue' })
@@ -71,7 +78,7 @@ test('reads the original SQLite schema and saves edits across restarts', t => {
     reopened.clearRecentFiles()
     assert.deepEqual(reopened.getRecentFiles(), [])
     assert.deepEqual(reopened.getSavedPosition(pdf), { page: 38, fraction: 0.58 })
-    assert.deepEqual(reopened.loadHighlights(pdf), [highlight])
+    assert.deepEqual(reopened.loadHighlights(pdf), marks)
     assert.deepEqual(reopened.loadBookmarks(pdf), [second, bookmark])
     assert.deepEqual(openLibrary(reopened, 'moved.pdf', original).annotations.comments, [comment])
   } finally {
@@ -89,6 +96,7 @@ test('failed annotation writes roll back without changing either document', t =>
 
   assert.throws(() => library.saveHighlights(pdf, [other]))
   assert.throws(() => library.saveHighlights(pdf, [{ ...highlight, rects: [null] }]), /Invalid highlight/)
+  assert.throws(() => library.saveHighlights(pdf, [{ ...highlight, style: 'unknown' }]), /Invalid highlight/)
   assert.throws(() => library.saveBookmarks(pdf, [bookmark, bookmark]))
   assert.throws(() => library.saveBookmarks(pdf, [{ ...bookmark, fraction: -0.1 }]))
   assert.throws(() => library.savePage(pdf, 2, NaN))
@@ -246,6 +254,19 @@ test('two views retain competing comment edits, merge additions and respect dele
   const added = { ...comment, id: 'more', pageNum: 4 }
   saveAnnotations(db, original, { base: both, comments: [] })
   assert.deepEqual(saveAnnotations(db, original, { base: both, comments: [...both.comments, added] }).comments, [added])
+})
+
+test('color and text mark style merge independently across windows', t => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  const { annotations } = openLibrary(db, pdf, original)
+  const base = saveAnnotations(db, original, { base: annotations, highlights: [highlight] })
+  const underline = { ...highlight, style: 'underline' }
+  saveAnnotations(db, original, { base, highlights: [underline] })
+  const next = saveAnnotations(db, original, { base, highlights: [{ ...highlight, color: 'blue' }] })
+  assert.deepEqual(next.highlights, [{ ...underline, color: 'blue' }])
+  const strike = saveAnnotations(db, original, { base, highlights: [{ ...highlight, style: 'strikethrough' }] })
+  assert.deepEqual(strike.highlights, [{ ...highlight, color: 'blue', style: 'strikethrough' }])
 })
 
 test('bookmark title, color and emphasis merge independently and can be cleared', t => {

@@ -1,4 +1,5 @@
 export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink' | 'orange'
+export type TextMarkStyle = 'highlight' | 'underline' | 'strikethrough'
 export interface PDFRect {
   x: number
   y: number
@@ -11,6 +12,7 @@ export interface HighlightRecord {
   pageNum: number
   text: string
   color: HighlightColor
+  style: TextMarkStyle
   rects: PDFRect[]
   timestamp: number
 }

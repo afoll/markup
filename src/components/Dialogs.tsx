@@ -5,6 +5,7 @@ import { useUIStore, type BookmarkDraft } from '../stores/uiStore'
 import { bookmarkTitleStyle, useBookmarkStore } from '../stores/bookmarkStore'
 import { useCommentStore } from '../stores/commentStore'
 import { useHighlightStore } from '../stores/highlightStore'
+import { markStyles, textMarkTools } from './textMarkTools'
 import type { BookmarkStyle } from '../types'
 import BookmarkFormat from './BookmarkFormat'
 import CommentEditor from './CommentEditor'
@@ -37,8 +38,9 @@ const shortcuts: [string, string, boolean?][] = [
   ['Open PDF', 'O'], ['New tab', 'T'], ['Close tab', 'W'],
   ['Next tab', 'Tab'], ['Previous tab', 'Shift + Tab'],
   ['New window', 'N'], ['Open in new window', 'Shift + N'], ['Find in document', 'F'],
-  ['Select current match in Find', 'Enter'], ['Highlight selection or toggle mode', 'H'], ['Add bookmark', 'B'],
-  ['Show highlights', 'Shift + H'], ['Show bookmarks', 'Shift + B'],
+  ['Select current match in Find', 'Enter'], ['Highlight selection or toggle mode', 'H'],
+  ['Underline selection or toggle mode', 'U'], ['Strike through or toggle mode', 'Shift + X'],
+  ['Add bookmark', 'B'], ['Show text marks', 'Shift + H'], ['Show bookmarks', 'Shift + B'],
   ['Add a comment', 'M'], ['Show comments', 'Shift + M'],
   ['Toggle navigation', '\\'], ['Toggle annotations', 'Shift + \\'],
   ['Toggle toolbar', 'Shift + T'], ['Save annotations', 'S'],
@@ -100,12 +102,15 @@ function AnnotatedPdfDialog() {
   const bookmarks = useBookmarkStore(s => s.bookmarks)
   const recognized = useDocumentStore(s => s.recognized.size)
   const notes = Array.from(bookmarks.values()).filter(mark => mark.note?.trim()).length
+  const marks = Array.from(highlights.values())
+  const counts = { highlight: 0, underline: 0, strikethrough: 0 }
+  for (const mark of marks) counts[mark.style]++
   const groups = [
-    ['highlights', 'Highlights', highlights.size],
+    ...markStyles.map(style => [style, textMarkTools[style].label + 's', counts[style]] as const),
     ['comments', 'Comments', comments.size],
     ['bookmarks', 'Bookmarks', bookmarks.size],
   ] as const
-  const [selected, setSelected] = useState({ highlights: true, comments: true, bookmarks: true })
+  const [selected, setSelected] = useState({ highlight: true, underline: true, strikethrough: true, comments: true, bookmarks: true })
   const canSave = groups.some(([key, , count]) => selected[key] && count > 0)
   const close = () => useUIStore.setState({ pdfDialog: false })
   return (
@@ -115,7 +120,7 @@ function AnnotatedPdfDialog() {
         if (!canSave) return
         const form = new FormData(event.currentTarget)
         void saveAnnotatedCopy({
-          highlights: selected.highlights ? Array.from(highlights.values()) : [],
+          highlights: marks.filter(mark => selected[mark.style]),
           comments: selected.comments ? Array.from(comments.values()) : [],
           bookmarks: selected.bookmarks ? Array.from(bookmarks.values()) : [],
           includeBookmarkNotes: form.has('notes'),
@@ -146,7 +151,7 @@ function AnnotatedPdfDialog() {
         </fieldset>
         <p className="text-xs text-gray-500">
           {highlights.size + comments.size + bookmarks.size === 0
-            ? 'Add a highlight, comment or bookmark to this document first.'
+            ? 'Add a text mark, comment or bookmark to this document first.'
             : 'The copy keeps existing annotations and bookmarks from the original PDF.'}
         </p>
         <div className="flex items-center justify-end gap-4">
@@ -169,7 +174,7 @@ function SearchablePdfDialog() {
         const remember = new FormData(event.currentTarget).has('remember')
         void recognize(complete ? 'all' : 'existing', remember, true)
       }}>
-        <p className="text-gray-600">Save a copy with all the original pages and an invisible text layer. Bookmarks, comments and highlights stay in Markup.</p>
+        <p className="text-gray-600">Save a copy with all the original pages and an invisible text layer. Bookmarks, comments and text marks stay in Markup.</p>
         {count ? <>
           <p>Markup has recognized text on {count} {count === 1 ? 'page' : 'pages'}.</p>
           <label className="flex items-start gap-2">

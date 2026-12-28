@@ -18,7 +18,8 @@ export function formatNotes(name: string, bookmarks: Bookmark[], highlights: Hig
     }
   }
   if (highlights.length) {
-    lines.push('## Highlights', '')
+    const mixed = highlights.some(h => h.style !== 'highlight')
+    lines.push(mixed ? '## Text marks' : '## Highlights', '')
     let page = 0
     for (const h of [...highlights].sort((a, b) => a.pageNum - b.pageNum || b.rects[0].y - a.rects[0].y)) {
       if (h.pageNum !== page) {
@@ -26,7 +27,8 @@ export function formatNotes(name: string, bookmarks: Bookmark[], highlights: Hig
         lines.push(`### Page ${page}`, '')
       }
       const color = h.color.charAt(0).toUpperCase() + h.color.slice(1)
-      lines.push(`**${color}** · ${new Date(h.timestamp).toISOString().slice(0, 10)}`, '',
+      const label = mixed ? color + ' ' + h.style : color
+      lines.push(`**${label}** · ${new Date(h.timestamp).toISOString().slice(0, 10)}`, '',
         '> ' + literal(h.text).replace(/\r?\n/g, '\n> '), '')
     }
   }

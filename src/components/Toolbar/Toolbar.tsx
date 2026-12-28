@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import {
   Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, SunMoon,
-  FolderOpen, GalleryVertical, Highlighter, Keyboard, MessageSquarePlus, Minus, PanelLeft, PanelRight, PanelTop,
+  FolderOpen, GalleryVertical, Keyboard, MessageSquarePlus, Minus, PanelLeft, PanelRight, PanelTop,
   Plus, Search, X, FileDown, FilePenLine, ScanText, Undo2, Redo2, FileSearch, SquareArrowOutUpRight, AppWindow, Columns2,
 } from 'lucide-react'
 import { useDocumentStore } from '../../stores/documentStore'
@@ -16,7 +16,8 @@ import { closeTab, duplicateWindow, moveTabToWindow, useTabs, viewSideBySide } f
 import { useHistory, changeHistory } from '../../lib/history'
 import { showAnnotatedExport, showSearchableExport, showRecognition, usePdfTask } from '../../lib/pdfTasks'
 import { modifier } from '../../hooks/useKeyboardShortcuts'
-import { highlightSelection, startComment, toggleHighlight } from '../../hooks/useTextSelection'
+import { markSelection, startComment, toggleMark } from '../../hooks/useTextSelection'
+import { markStyles, textMarkTools } from '../textMarkTools'
 import { Swatches } from '../FloatingColorPicker/FloatingColorPicker'
 
 function Tool({ label, shortcut, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -102,6 +103,8 @@ export default function Toolbar() {
   const { togglePanel, toolbarVisible, saveError, tool } = ui
   const panels = panelLayout(ui)
   const { currentColor, setCurrentColor, isDirty } = useHighlightStore()
+  const markStyle = tool && tool !== 'comment' ? tool : 'highlight'
+  const compact = ui.viewportWidth < 860
   const bookmarkDirty = useBookmarkStore(s => s.isDirty)
   const commentDirty = useCommentStore(s => s.isDirty)
   const marked = useBookmarkStore(s => !!s.bookmarksByPage.get(currentPage)?.length)
@@ -172,16 +175,33 @@ export default function Toolbar() {
       </div>
       <div className="flex-1 min-w-0" />
       <i className="divider hidden sm:block" />
-      <div className="flex items-center relative" data-popover="colors">
-        <Tool label="Highlight mode" shortcut="H" aria-pressed={tool === 'highlight'}
-          onMouseDown={e => e.preventDefault()} onClick={() => { toggleHighlight(); close() }}>
-          <Highlighter /><span className="absolute bottom-0.5 h-[3px] w-5 rounded" style={{ backgroundColor: colors[currentColor] }} />
-        </Tool>
-        <Tool label="Highlight color" className="tool !w-5" aria-expanded={menu === 'colors'}
-          onMouseDown={e => e.preventDefault()} onClick={() => toggle('colors')}><ChevronDown className="!w-3" /></Tool>
+      <div className="flex items-center relative" data-popover="colors" onMouseDown={e => e.preventDefault()}>
+        {(compact ? [markStyle] : markStyles).map(style => {
+          const { label, shortcut, Icon } = textMarkTools[style]
+          return (
+            <Tool key={style} label={label + ' mode'} shortcut={shortcut} aria-pressed={tool === style}
+              onClick={() => { toggleMark(style); close() }}>
+              <Icon />
+              {markStyle === style && <span className="absolute bottom-0.5 h-[3px] w-5 rounded" style={{ backgroundColor: colors[currentColor] }} />}
+            </Tool>
+          )
+        })}
+        <Tool label={compact ? 'Text tools and color' : 'Text mark color'} className="tool !w-5" aria-expanded={menu === 'colors'}
+          onClick={() => toggle('colors')}><ChevronDown className="!w-3" /></Tool>
         {menu === 'colors' && (
           <div className="popover top-full mt-2 right-0">
-            <Swatches selectedColor={currentColor} onColorSelect={color => { setCurrentColor(color); highlightSelection(); close() }} />
+            {compact && <>
+              {markStyles.map(style => {
+                const { label, shortcut, Icon } = textMarkTools[style]
+                return <button key={style} className="menu-item" aria-pressed={tool === style}
+                  onClick={() => { toggleMark(style); close() }}>
+                  <Icon />{label}<span className="ml-auto text-xs opacity-70">{modifier}+{shortcut}</span>
+                </button>
+              })}
+              <hr />
+            </>}
+            <Swatches selectedColor={currentColor} markStyle={markStyle}
+              onColorSelect={color => { setCurrentColor(color); markSelection(markStyle); close() }} />
           </div>
         )}
       </div>

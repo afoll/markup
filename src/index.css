@@ -76,6 +76,7 @@
     .pdf-page-container canvas, aside canvas { filter: invert(90%) hue-rotate(180deg); }
     .textLayer, .highlight-overlay { mix-blend-mode: screen; }
     .highlight-rect { fill-opacity: 0.34; }
+    .mark-line { stroke: currentColor; }
     .textLayer ::selection { background-color: #368cfa75; }
     .textLayer ::highlight(find-results) { background-color: #ffe45c52; }
     .textLayer ::highlight(find-active) { background-color: #ff942c90; }

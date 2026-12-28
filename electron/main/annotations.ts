@@ -24,7 +24,11 @@ function mergeHighlights(current: HighlightRecord[], base: HighlightRecord[], ed
     const original = before.get(mark.id)
     const saved = result.get(mark.id)
     if (!original) result.set(mark.id, mark)
-    else if (saved && original.color !== mark.color) result.set(mark.id, { ...saved, color: mark.color })
+    else if (saved) result.set(mark.id, {
+      ...saved,
+      color: original.color === mark.color ? saved.color : mark.color,
+      style: original.style === mark.style ? saved.style : mark.style,
+    })
   }
   return [...result.values()]
 }
