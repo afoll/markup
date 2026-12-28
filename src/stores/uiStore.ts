@@ -22,7 +22,7 @@ type UI = {
   editor: BookmarkDraft | CommentDraft | null
   tool: 'highlight' | 'comment' | null
   shortcuts: boolean
-  recognitionDialog: false | 'recognize' | 'export'
+  pdfDialog: false | 'recognize' | 'searchable' | 'annotated'
   notice: string | null
   menu: { type: MenuType, id: string, x: number, y: number } | null
   togglePanel: (panel: Panel) => void
@@ -57,7 +57,7 @@ export const useUIStore = create<UI>(set => ({
   editor: null,
   tool: null,
   shortcuts: false,
-  recognitionDialog: false,
+  pdfDialog: false,
   notice: null,
   menu: null,
   togglePanel: panel => set(s => {

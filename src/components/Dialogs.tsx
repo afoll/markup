@@ -2,13 +2,15 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useUIStore, type BookmarkDraft } from '../stores/uiStore'
 import { bookmarkTitleStyle, useBookmarkStore } from '../stores/bookmarkStore'
+import { useCommentStore } from '../stores/commentStore'
+import { useHighlightStore } from '../stores/highlightStore'
 import type { BookmarkStyle } from '../types'
 import BookmarkFormat from './BookmarkFormat'
 import CommentEditor from './CommentEditor'
 import { modifier } from '../hooks/useKeyboardShortcuts'
 import { useDocumentStore } from '../stores/documentStore'
 import { useViewStore } from '../stores/viewStore'
-import { recognize, clearRecognition } from '../lib/recognition'
+import { recognize, clearRecognition, saveAnnotatedCopy } from '../lib/pdfTasks'
 
 function Dialog({ title, close, children }: { title: string, close: () => void, children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -39,15 +41,80 @@ const shortcuts: [string, string, boolean?][] = [
   ['Add a comment', 'M'], ['Show comments', 'Shift + M'],
   ['Toggle navigation', '\\'], ['Toggle annotations', 'Shift + \\'],
   ['Toggle toolbar', 'Shift + T'], ['Save annotations', 'S'],
+  ['Save annotated PDF', 'Shift + S'],
   ['Zoom in / out', '+ / −'], ['Actual size', '0'], ['Fit width / page / height', '1 / 2 / 3'],
   ['Export notes', 'E'], ['Undo', 'Z'], ['Redo', 'Shift + Z'],
   ['Previous / next page', '← / →', true], ['First / last page', 'Home / End', true],
 ]
 
-function ExportPdfDialog() {
+function AnnotatedPdfDialog() {
+  const highlights = useHighlightStore(s => s.highlights)
+  const comments = useCommentStore(s => s.comments)
+  const bookmarks = useBookmarkStore(s => s.bookmarks)
+  const recognized = useDocumentStore(s => s.recognized.size)
+  const notes = Array.from(bookmarks.values()).filter(mark => mark.note?.trim()).length
+  const groups = [
+    ['highlights', 'Highlights', highlights.size],
+    ['comments', 'Comments', comments.size],
+    ['bookmarks', 'Bookmarks', bookmarks.size],
+  ] as const
+  const [selected, setSelected] = useState({ highlights: true, comments: true, bookmarks: true })
+  const canSave = groups.some(([key, , count]) => selected[key] && count > 0)
+  const close = () => useUIStore.setState({ pdfDialog: false })
+  return (
+    <Dialog title="Save annotated PDF" close={close}>
+      <form className="space-y-4" onSubmit={event => {
+        event.preventDefault()
+        if (!canSave) return
+        const form = new FormData(event.currentTarget)
+        void saveAnnotatedCopy({
+          highlights: selected.highlights ? Array.from(highlights.values()) : [],
+          comments: selected.comments ? Array.from(comments.values()) : [],
+          bookmarks: selected.bookmarks ? Array.from(bookmarks.values()) : [],
+          includeBookmarkNotes: form.has('notes'),
+          includeOcr: form.has('ocr'),
+        })
+      }}>
+        <p className="text-gray-600">Anyone with the copy can read what you include. Your original PDF stays unchanged.</p>
+        <fieldset className="grid gap-2.5">
+          <legend className="sr-only">Include in the copy</legend>
+          {groups.map(([key, label, count]) => (
+            <label key={key} className={'flex items-center gap-2 ' + (count ? '' : 'text-gray-400')}>
+              <input type="checkbox" disabled={!count} checked={!!count && selected[key]}
+                onChange={e => setSelected({ ...selected, [key]: e.target.checked })} />
+              {label} ({count})
+            </label>
+          ))}
+          {notes > 0 && selected.bookmarks && (
+            <label className="flex items-center gap-2 pl-5">
+              <input type="checkbox" name="notes" /> Add bookmark notes as comments ({notes})
+            </label>
+          )}
+          {recognized > 0 && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" name="ocr" />
+              Include recognized text ({recognized} {recognized === 1 ? 'page' : 'pages'})
+            </label>
+          )}
+        </fieldset>
+        <p className="text-xs text-gray-500">
+          {highlights.size + comments.size + bookmarks.size === 0
+            ? 'Add a highlight, comment or bookmark to this document first.'
+            : 'The copy keeps existing annotations and bookmarks from the original PDF.'}
+        </p>
+        <div className="flex items-center justify-end gap-4">
+          <button type="button" onClick={close}>Cancel</button>
+          <button className="primary disabled:opacity-50" disabled={!canSave}>Save a copy…</button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+function SearchablePdfDialog() {
   const count = useDocumentStore(s => s.recognized.size)
   const [complete, setComplete] = useState(!count)
-  const close = () => useUIStore.setState({ recognitionDialog: false })
+  const close = () => useUIStore.setState({ pdfDialog: false })
   return (
     <Dialog title="Save searchable PDF" close={close}>
       <form className="space-y-4" onSubmit={event => {
@@ -80,7 +147,7 @@ function ExportPdfDialog() {
 function RecognitionDialog() {
   const page = useViewStore(s => s.currentPage)
   const { fingerprint, recognized, numPages } = useDocumentStore.getState()
-  const close = () => useUIStore.setState({ recognitionDialog: false })
+  const close = () => useUIStore.setState({ pdfDialog: false })
   return (
     <Dialog title="Recognize text" close={close}>
       <form className="space-y-4" onSubmit={event => {
@@ -162,7 +229,7 @@ function BookmarkEditor({ editor }: { editor: BookmarkDraft }) {
 }
 
 export default function Dialogs() {
-  const { password, editor, shortcuts: showShortcuts, recognitionDialog } = useUIStore()
+  const { password, editor, shortcuts: showShortcuts, pdfDialog } = useUIStore()
   if (password) return (
     <Dialog key="password" title="Unlock PDF" close={() => password.respond(null)}>
       <form onSubmit={event => {
@@ -177,8 +244,9 @@ export default function Dialogs() {
       </form>
     </Dialog>
   )
-  if (recognitionDialog === 'export') return <ExportPdfDialog />
-  if (recognitionDialog === 'recognize') return <RecognitionDialog />
+  if (pdfDialog === 'searchable') return <SearchablePdfDialog />
+  if (pdfDialog === 'annotated') return <AnnotatedPdfDialog />
+  if (pdfDialog === 'recognize') return <RecognitionDialog />
   if (editor) return 'title' in editor ? <BookmarkEditor editor={editor} /> : <CommentEditor editor={editor} />
   if (showShortcuts) return (
     <Dialog key="shortcuts" title="Keyboard shortcuts" close={() => useUIStore.setState({ shortcuts: false })}>

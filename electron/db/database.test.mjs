@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { Library } from './database.ts'
 import { openLibrary, saveAnnotations } from '../main/annotations.ts'
-import { writeMarkdown, writeSearchablePdf } from '../main/exportFile.ts'
+import { writeMarkdown, writePdfCopy } from '../main/exportFile.ts'
 import { makePDF } from '../../tests/long-document.mjs'
 
 const pdf = join('Journal', 'Volume II .. 2026.pdf')
@@ -324,7 +324,7 @@ test('Markdown export replaces an approved .md without modifying other files', a
   assert.equal(readFileSync(source, 'utf8'), 'original')
 })
 
-test('searchable PDF export writes a separate copy and rejects invalid output before replacing a file', async t => {
+test('PDF export writes a separate copy and rejects invalid output before replacing a file', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'markup-export-'))
   const source = join(dir, 'original.pdf')
   const output = join(dir, 'searchable.PDF')
@@ -339,19 +339,19 @@ test('searchable PDF export writes a separate copy and rejects invalid output be
   // A view received over IPC may cover only part of its backing buffer.
   const padded = new Uint8Array(searchable.length + 12)
   padded.set(searchable, 4)
-  await writeSearchablePdf(source, output, padded.subarray(4, -8))
+  await writePdfCopy(source, output, padded.subarray(4, -8))
   assert.deepEqual(readFileSync(output), searchable)
-  await assert.rejects(writeSearchablePdf(source, output, searchable.subarray(0, -10)), /incomplete/)
-  await assert.rejects(writeSearchablePdf(source, output, 'text'), /Invalid PDF/)
-  await assert.rejects(writeSearchablePdf(source, output + '.txt', searchable), /ending in .pdf/)
-  await assert.rejects(writeSearchablePdf(source, 'relative.pdf', searchable), /ending in .pdf/)
+  await assert.rejects(writePdfCopy(source, output, searchable.subarray(0, -10)), /incomplete/)
+  await assert.rejects(writePdfCopy(source, output, 'text'), /Invalid PDF/)
+  await assert.rejects(writePdfCopy(source, output + '.txt', searchable), /ending in .pdf/)
+  await assert.rejects(writePdfCopy(source, 'relative.pdf', searchable), /ending in .pdf/)
   assert.deepEqual(readFileSync(output), searchable)
-  await writeSearchablePdf(source, output, originalBytes)
+  await writePdfCopy(source, output, originalBytes)
   assert.deepEqual(readFileSync(output), originalBytes)
   assert.deepEqual(readFileSync(source), originalBytes)
 })
 
-test('searchable PDF export cannot overwrite the original by name or through a path alias', async t => {
+test('PDF export cannot overwrite the original by name or through a path alias', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'markup-export-'))
   const source = join(dir, 'original.pdf')
   const alias = process.platform === 'win32' ? toNamespacedPath(source) : join(dir, 'alias.pdf')
@@ -364,7 +364,7 @@ test('searchable PDF export cannot overwrite the original by name or through a p
   })
   if (process.platform !== 'win32') symlinkSync(source, alias)
   for (const openedPath of [source, alias]) {
-    await assert.rejects(writeSearchablePdf(openedPath, source, makePDF(2)), /keep the original PDF unchanged/)
+    await assert.rejects(writePdfCopy(openedPath, source, makePDF(2)), /keep the original PDF unchanged/)
   }
   assert.deepEqual(readFileSync(source), originalBytes)
 })

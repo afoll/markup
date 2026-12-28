@@ -88,7 +88,7 @@ export interface ElectronAPI {
     { success: false; error: string; data?: never; fileName?: never; fingerprint?: never }
   >
   exportMarkdown(filePath: string, content: string): Promise<boolean>
-  exportSearchablePdf(filePath: string, data: Uint8Array): Promise<boolean>
+  savePdfCopy(filePath: string, data: Uint8Array, kind: 'annotated' | 'searchable'): Promise<boolean>
   cancelOpen(): Promise<void>
   openLibrary(path: string): Promise<{ annotations: Annotations; position: ReadingPosition }>
   saveAnnotations(path: string, changes: AnnotationChanges): Promise<Annotations>

@@ -6,7 +6,7 @@ import { modifier } from '../../hooks/useKeyboardShortcuts'
 
 const button = 'grid h-7 w-7 shrink-0 place-items-center rounded-md text-gray-600 hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-35 aria-pressed:bg-blue-50 aria-pressed:text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-500'
 
-function SearchBar({ onRecognize, recognizing }: { onRecognize: () => void, recognizing?: boolean }) {
+function SearchBar({ onRecognize, taskLabel }: { onRecognize: () => void, taskLabel?: string }) {
   const {
     query, setQuery, matches, currentMatchIndex, pendingMatch, nextMatch, previousMatch, selectMatch, closeSearch,
     caseSensitive, wholeWord, toggleCaseSensitive, toggleWholeWord, focusRequest, isSearching, hasText, skippedPages,
@@ -108,10 +108,10 @@ function SearchBar({ onRecognize, recognizing }: { onRecognize: () => void, reco
         <button
           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-blue-700 enabled:hover:bg-blue-50 disabled:text-gray-500"
           onClick={onRecognize}
-          disabled={recognizing}
+          disabled={!!taskLabel}
         >
           <ScanText size={15} />
-          {recognizing ? 'Recognizing text…' : 'Recognize English text on this device'}
+          {taskLabel ?? 'Recognize English text on this device'}
         </button>
       )}
     </div>

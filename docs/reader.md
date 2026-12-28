@@ -32,8 +32,21 @@ To style a bookmark title, open its **⋯** menu on the left. Choose a color, **
 - Select text and choose a color. For repeated highlights, turn on the highlighter before selecting text. Click a highlight to recolor, copy or delete it.
 - Press **Ctrl+F** to find a word or phrase. Toggle case sensitivity or whole words in the search bar. Press **Ctrl+Enter** to select the current match, then use **Ctrl+C** to copy, **Ctrl+H** to highlight or **Ctrl+B** to bookmark it.
 - Press **Ctrl+B** to bookmark your reading position. Select a passage first to bookmark that passage and use its text as a suggested title. Add a note if you like. Drag bookmarks to change their order, or use the move buttons.
-- Press **Ctrl+E** to export bookmarks in navigation order, bookmark notes, highlights and comments. Markdown preserves title emphasis and groups comments by page. Title colors and pin positions stay in Markup. Sending someone the PDF alone leaves out your notes.
+- Press **Ctrl+E** to export bookmarks in navigation order, bookmark notes, highlights and comments to Markdown. Markdown preserves title emphasis and groups comments by page.
 - Use **More options** to auto-hide the toolbar. Move the pointer just below the tabs to reveal it or press **Ctrl+Shift+T** to pin it again.
+
+## Save an annotated PDF
+
+1. Open the document in Markup and choose **⋯ → Save annotated PDF…** or press **Ctrl+Shift+S**.
+2. Leave **Highlights**, **Comments** and **Bookmarks** checked to share all three. Uncheck any type you want to omit.
+3. If you also want to share bookmark notes, select **Add bookmark notes as comments**. Each note appears as a comment near the right edge of the bookmarked page. On scans you can also select **Include recognized text** for pages you have already processed. Both extras start unchecked.
+4. Choose **Save a copy…** and pick a new file name. The suggested name ends in ` - annotated.pdf`. Send that file to your recipient.
+
+Recipients can open comment pins or use the Comments panel in a PDF reader. The Bookmarks or Outline panel lists your bookmarks after any existing chapters. The copy includes title colors, bold and italic. Some preview apps hide comments or ignore bookmark formatting. Try a reader with annotation support if a preview omits them.
+
+Review the copy before sharing. It keeps the source PDF’s existing annotations and bookmarks. People can read highlighted passages and comments, and may be able to edit or remove them. Highlights cannot redact text. Use an unsigned, unencrypted PDF.
+
+**Ctrl+S** still saves your work to the local Markup library. Keep editing the original in Markup and export a fresh copy whenever you want to share changes. The exported PDF is a separate document.
 
 ## Search a scan
 
@@ -47,7 +60,7 @@ Open the original scan and choose **⋯ → Save searchable PDF…**. Markup reu
 
 For a new scan, you can also use **⋯ → Recognize text…**, select **All pages** and check **Save a searchable PDF when finished**. The separate option to save recognized text on this computer controls Markup's local cache.
 
-The copy keeps all pages, original images and existing PDF text. The invisible text layer makes recognized words searchable, selectable and copyable in other PDF readers. Clear the local cache any time without affecting the exported file. Markup's comments, notes, highlights and bookmarks stay in your library. Export those separately with **Ctrl+E**.
+The copy keeps all pages, original images and existing PDF text. The invisible text layer makes recognized words searchable, selectable and copyable in other PDF readers. Clear the local cache any time without affecting the exported file. This command leaves Markup annotations in your library. To include them with the recognized text, use [Save annotated PDF](#save-an-annotated-pdf) on the original scan.
 
 Check names, figures and quotes against the page before relying on OCR. Blank or unreadable pages may have no text. Anyone with the exported file can extract the recognized text. Use an unencrypted, unsigned PDF for export. The original file cannot be selected as the destination.
 
@@ -75,6 +88,7 @@ Use Command in place of Ctrl on macOS where the operating system permits.
 | Toggle toolbar | Ctrl+Shift+T |
 | Undo or redo an annotation edit | Ctrl+Z to undo, Ctrl+Shift+Z or Ctrl+Y to redo |
 | Save pending annotations | Ctrl+S |
+| Save an annotated PDF | Ctrl+Shift+S |
 | Export notes to Markdown | Ctrl+E |
 | Zoom in or out | Ctrl++ or Ctrl+− |
 | Actual size | Ctrl+0 |

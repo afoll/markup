@@ -1,9 +1,6 @@
 import { create } from 'zustand'
-import type { HighlightStore, HighlightColor } from '../types'
-
-export const colors: Record<HighlightColor, string> = {
-  yellow: '#ffda32', green: '#4bd187', blue: '#4ba6ff', pink: '#ff78ae', orange: '#ff993e',
-}
+import type { HighlightStore } from '../types'
+export { colors } from '../lib/highlightColors'
 
 export const useHighlightStore = create<HighlightStore>((set, get) => ({
   highlights: new Map(),

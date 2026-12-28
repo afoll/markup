@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- Choose **Save annotated PDF** or press **Ctrl+Shift+S** to share a copy with standard PDF highlights, comments and bookmarks. The original stays unchanged.
+- Pick which types of annotations to include. Optionally add bookmark notes as margin comments and include text already recognized on scans.
+
 ## 1.4.0
 
 - Pin a comment to any spot on a page or beside a selection. Find comments by text, edit them in place and include them in Markdown exports.

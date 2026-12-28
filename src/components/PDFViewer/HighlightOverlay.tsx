@@ -1,4 +1,5 @@
 import { colors, useHighlightStore } from '../../stores/highlightStore'
+import { highlightOpacity } from '../../lib/highlightColors'
 import { useDocumentStore } from '../../stores/documentStore'
 import { openMenu } from '../../stores/uiStore'
 
@@ -15,7 +16,7 @@ export default function HighlightOverlay({ pageNumber, scale }: { pageNumber: nu
           {h.rects.map((rect, i) => (
             <rect key={i} x={rect.x * scale} y={(height - rect.y - rect.height) * scale}
               width={rect.width * scale} height={rect.height * scale}
-              fill={colors[h.color]} fillOpacity={0.48} rx={1.5}
+              fill={colors[h.color]} fillOpacity={highlightOpacity} rx={1.5}
               stroke={marks.selectedHighlightId === h.id ? colors[h.color] : 'none'}
               className="highlight-rect pointer-events-auto cursor-pointer hover:opacity-70"
               onClick={event => openMenu('highlight', h.id, event)}

@@ -5,7 +5,7 @@ import { open } from 'node:fs/promises'
 import path from 'node:path'
 import { Library } from '../db/database'
 import type { AnnotationChanges, Annotations, ReadingPosition } from '../api'
-import { MAX_PDF_BYTES, writeMarkdown, writeSearchablePdf } from './exportFile'
+import { MAX_PDF_BYTES, writeMarkdown, writePdfCopy } from './exportFile'
 import { activate, configureWindows, fromApp, ReaderWindow, siblings, type ReaderTab } from './windows'
 import { openLibrary, saveAnnotations } from './annotations'
 
@@ -66,17 +66,18 @@ async function exportMarkdown(tab: ReaderTab, filePath: string, content: string)
   return true
 }
 
-async function exportSearchablePdf(tab: ReaderTab, filePath: string, data: Uint8Array) {
+async function savePdfCopy(tab: ReaderTab, filePath: string, data: Uint8Array, kind: 'annotated' | 'searchable') {
   tab.documentHash(filePath)
+  if (kind !== 'annotated' && kind !== 'searchable') throw new Error('Invalid PDF export type.')
   const { dir, name } = path.parse(filePath)
   const output = await dialog.showSaveDialog(tab.owner.native, {
-    title: 'Save searchable PDF',
-    defaultPath: path.join(dir, name + ' - searchable.pdf'),
+    title: 'Save ' + kind + ' PDF',
+    defaultPath: path.join(dir, name + ' - ' + kind + '.pdf'),
     filters: [{ name: 'PDF files', extensions: ['pdf'] }],
     properties: ['showOverwriteConfirmation', 'createDirectory'],
   })
   if (output.canceled || !output.filePath) return false
-  await writeSearchablePdf(filePath, output.filePath, data)
+  await writePdfCopy(filePath, output.filePath, data)
   return true
 }
 
@@ -131,7 +132,7 @@ function registerHandlers() {
     tab.owner.publish()
   })
   handle('export-markdown', exportMarkdown)
-  handle('export-searchable-pdf', exportSearchablePdf)
+  handle('save-pdf-copy', savePdfCopy)
 
   // A file becomes a library document only after PDF.js accepts it. From
   // here on, every write is bound to the bytes this particular tab opened.

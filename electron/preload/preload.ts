@@ -26,7 +26,7 @@ const api: ElectronAPI = {
   },
   readPdfFile: path => ipcRenderer.invoke('read-pdf-file', path),
   exportMarkdown: (path, content) => ipcRenderer.invoke('export-markdown', path, content),
-  exportSearchablePdf: (path, data) => ipcRenderer.invoke('export-searchable-pdf', path, data),
+  savePdfCopy: (path, data, kind) => ipcRenderer.invoke('save-pdf-copy', path, data, kind),
 
   onOpenFile(callback) {
     const listener = (_event: Electron.IpcRendererEvent, path: string) => callback(path)

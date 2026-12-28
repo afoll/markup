@@ -7,13 +7,14 @@ import { chooseDocument, exportNotes } from '../lib/documentActions'
 import { closeTab, cycleTab, duplicateWindow, newTab, newWindow } from '../lib/tabs'
 import { changeHistory } from '../lib/history'
 import { saveAnnotations } from '../lib/persistence'
+import { showAnnotatedExport } from '../lib/pdfTasks'
 import { startComment, toggleHighlight } from './useTextSelection'
 
 export const modifier = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
 function onKey(event: KeyboardEvent) {
   const ui = useUIStore.getState()
-  if (event.defaultPrevented || event.isComposing || ui.loading || ui.editor || ui.shortcuts || ui.recognitionDialog) return
+  if (event.defaultPrevented || event.isComposing || ui.loading || ui.editor || ui.shortcuts || ui.pdfDialog) return
   const key = event.key.toLowerCase()
   const mod = event.ctrlKey || event.metaKey
   const view = useViewStore.getState()
@@ -43,7 +44,7 @@ function onKey(event: KeyboardEvent) {
       case 'z': if (!input) return action(() => changeHistory(event.shiftKey)); return
       case 'y': if (!input) return action(() => changeHistory(true)); return
       case 'f': return action(search.openSearch)
-      case 's': return action(saveAnnotations)
+      case 's': return action(event.shiftKey ? showAnnotatedExport : saveAnnotations)
       case 'h': return action(() => {
         if (event.shiftKey) ui.setSidebarTab('highlights')
         else toggleHighlight()

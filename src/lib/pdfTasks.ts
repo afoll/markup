@@ -5,7 +5,7 @@ import { notify, showError, useUIStore } from '../stores/uiStore'
 import { refreshSearch } from '../stores/searchStore'
 import { forgetText, rememberText } from './textCache'
 import { recognizePage, stopOCR } from './ocr'
-import { exportPdf } from './exportPdf'
+import { exportPdf, type AnnotatedCopy } from './exportPdf'
 
 interface Task {
   label: string
@@ -13,29 +13,35 @@ interface Task {
   saving?: boolean
 }
 
-export const useRecognition = create<{ task: Task | null }>(() => ({ task: null }))
+export const usePdfTask = create<{ task: Task | null }>(() => ({ task: null }))
 let running: AbortController | undefined
 
 export function showRecognition() {
-  if (!running) useUIStore.setState({ recognitionDialog: 'recognize' })
+  if (!running) useUIStore.setState({ pdfDialog: 'recognize' })
 }
 
-export function showPdfExport() {
+export function showSearchableExport() {
   if (running) return
   const { fingerprint, recognized, numPages } = useDocumentStore.getState()
   if (!fingerprint) return showError('Searchable PDF export is unavailable for password-protected files.')
   if (recognized.size === numPages) return void recognize('existing', false, true)
-  useUIStore.setState({ recognitionDialog: 'export' })
+  useUIStore.setState({ pdfDialog: 'searchable' })
 }
 
-export function cancelRecognition() {
+export function showAnnotatedExport() {
+  if (running) return
+  if (!useDocumentStore.getState().fingerprint) return showError('PDF export is unavailable for password-protected files.')
+  useUIStore.setState({ pdfDialog: 'annotated' })
+}
+
+export function cancelPdfTask() {
   running?.abort()
 }
 
 export async function clearRecognition() {
   const { pdfDocument, fingerprint } = useDocumentStore.getState()
   if (running || !pdfDocument) return
-  useUIStore.setState({ recognitionDialog: false })
+  useUIStore.setState({ pdfDialog: false })
   try {
     if (fingerprint) await forgetText(fingerprint)
     if (pdfDocument !== useDocumentStore.getState().pdfDocument) return
@@ -47,26 +53,55 @@ export async function clearRecognition() {
   }
 }
 
+// Keep a single cancellable job per tab. Once the native chooser opens,
+// do not allow the tab to close until the main process finishes the write.
+async function runTask(work: (signal: AbortSignal, current: () => boolean) => Promise<void>) {
+  const { pdfDocument } = useDocumentStore.getState()
+  if (running || !pdfDocument) return
+  const controller = new AbortController()
+  const { signal } = controller
+  running = controller
+  useUIStore.setState({ pdfDialog: false, notice: null, error: null })
+  const current = () => useDocumentStore.getState().pdfDocument === pdfDocument
+  try {
+    await work(signal, current)
+  } catch (error) {
+    if (!signal.aborted && current()) showError(error)
+  } finally {
+    await stopOCR()
+    running = undefined
+    usePdfTask.setState({ task: null })
+  }
+}
+
+function saveCopy(signal: AbortSignal, selection?: AnnotatedCopy) {
+  const kind = selection ? 'annotated' : 'searchable'
+  usePdfTask.setState({ task: { label: 'Preparing ' + kind + ' PDF…' } })
+  return exportPdf(signal, () =>
+    usePdfTask.setState({ task: { label: 'Saving ' + kind + ' PDF…', saving: true } }), selection)
+}
+
+export function saveAnnotatedCopy(selection: AnnotatedCopy) {
+  return runTask(async (signal, current) => {
+    if (await saveCopy(signal, selection) && current()) notify('Annotated PDF saved.')
+  })
+}
+
 export async function recognize(pages: 'current' | 'all' | 'existing', remember: boolean, savePdf: boolean) {
   const { pdfDocument, fingerprint, getPageText } = useDocumentStore.getState()
   if (running || !pdfDocument) return
   const from = pages === 'current' ? useViewStore.getState().currentPage : 1
   const to = pages === 'existing' ? 0 : pages === 'all' ? pdfDocument.numPages : from
   const total = to - from + 1
-  const controller = new AbortController()
-  const { signal } = controller
-  running = controller
-  useUIStore.setState({ recognitionDialog: false, notice: null, error: null })
   let count = 0
   let empty = 0
   let failedCache = false
-  const current = () => useDocumentStore.getState().pdfDocument === pdfDocument
-  try {
+  await runTask(async (signal, current) => {
     for (let page = from; page <= to; page++) {
       if (!current() || signal.aborted) break
       const update = (value: number) => {
         const label = 'Recognizing page ' + page + (total > 1 ? ' of ' + total : '')
-        if (!signal.aborted) useRecognition.setState({ task: { label, progress: (page - from + value) / total } })
+        if (!signal.aborted) usePdfTask.setState({ task: { label, progress: (page - from + value) / total } })
       }
       update(0)
       const text = await getPageText(page)
@@ -99,11 +134,9 @@ export async function recognize(pages: 'current' | 'all' | 'existing', remember:
     if (signal.aborted || !current()) return
     const recognized = useDocumentStore.getState().recognized.size
     if (savePdf && recognized) {
-      useRecognition.setState({ task: { label: 'Preparing searchable PDF…' } })
       await stopOCR()
       signal.throwIfAborted()
-      const saved = await exportPdf(signal, () =>
-        useRecognition.setState({ task: { label: 'Saving searchable PDF…', saving: true } }))
+      const saved = await saveCopy(signal)
       if (saved && current()) {
         const pages = recognized === 1 ? '1 page' : recognized + ' pages'
         notify('Searchable PDF saved. Recognized text on ' + pages + '.')
@@ -113,12 +146,6 @@ export async function recognize(pages: 'current' | 'all' | 'existing', remember:
     if (failedCache) notify('Recognized text is available for this session. Local storage failed.')
     else if (count) notify(`Recognized text on ${count} ${count === 1 ? 'page' : 'pages'}.${empty ? ' Some scans had no readable text.' : ''}`)
     else notify(empty ? 'No readable English text found on the scanned pages.' : 'These pages already have searchable text.')
-  } catch (error) {
-    if (!signal.aborted && current()) showError(error)
-  } finally {
-    await stopOCR()
-    running = undefined
-    useRecognition.setState({ task: null })
-    if (count && current()) refreshSearch()
-  }
+  })
+  if (count && useDocumentStore.getState().pdfDocument === pdfDocument) refreshSearch()
 }

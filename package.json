@@ -1,8 +1,8 @@
 {
   "name": "markup",
   "productName": "Markup",
-  "version": "1.4.0",
-  "description": "A local desktop PDF reader with highlights, bookmarks and offline searchable PDF export",
+  "version": "1.5.0",
+  "description": "A local desktop reader for annotating PDFs and saving annotated or searchable copies offline",
   "private": true,
   "repository": "github:afoll/markup",
   "homepage": "https://github.com/afoll/markup#readme",

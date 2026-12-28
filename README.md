@@ -3,7 +3,7 @@
 [![CI](https://github.com/afoll/markup/actions/workflows/ci.yml/badge.svg)](https://github.com/afoll/markup/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Markup is a desktop PDF reader for working through long documents. Open several PDFs in tabs or keep a book and its endnotes side by side. Highlight a passage, bookmark it and export your notes as Markdown. For scanned documents, run English OCR offline and save a searchable copy you can open in another reader.
+Markup is a desktop PDF reader for working through long documents. Open several PDFs in tabs or keep a book and its endnotes side by side. Share an annotated PDF with other readers or export your notes as Markdown. For scanned documents, run English OCR offline and save a searchable copy.
 
 **[Download Markup for Windows x64](https://github.com/afoll/markup/releases/latest)** · Choose the installer or extract the portable ZIP and run `Markup.exe`. Both builds are unsigned and use the same local library.
 
@@ -32,12 +32,13 @@ The first run may download Electron. Drag a PDF into the window or press **Ctrl+
 - Use **Ctrl+F** to find text. Press **Ctrl+Enter** to select a result, then **Ctrl+H** to highlight it or **Ctrl+B** to bookmark the passage.
 - Press **Ctrl+M** and click on the page to pin a comment, or select a passage first. Press **Ctrl+Enter** to save.
 - Navigate pages and bookmarks on the left. Use a bookmark’s **⋯** menu to change the title color, bold or italic. Browse highlights and comments on the right.
-- Press **Ctrl+E** to export highlights, comments and bookmark notes. Markup saves annotations locally and leaves the original PDF unchanged.
+- Press **Ctrl+Shift+S** to [save an annotated PDF](docs/reader.md#save-an-annotated-pdf) with highlights, comments and bookmarks. You can include bookmark notes and recognized text. The original stays unchanged.
+- Press **Ctrl+E** to export highlights, comments, bookmarks and notes as Markdown.
 - Choose **⋯ → Save searchable PDF** to make a copy with selectable text. Markup reuses previous OCR and can recognize any remaining scans. Check names, numbers and quotations against the original.
 
 ## Files and privacy
 
-Each local PDF can be up to 500 MB. Text recognition runs on the device. Identical copies share annotations, even after a move or rename. Revised files have separate records. Searchable PDF export requires an unsigned, unencrypted document.
+Each local PDF can be up to 500 MB. Text recognition runs on the device. Identical copies share annotations, even after a move or rename. Revised files have separate records. Both PDF export options require an unsigned, unencrypted document.
 
 Markup keeps paths, highlights and notes in a local SQLite database, including passages from protected files. Recognized text is cached locally by default for documents that open without a password prompt. See [storage and limits](docs/reader.md#storage-and-limits) before sharing files or backing up your library.
 

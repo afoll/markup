@@ -1,6 +1,6 @@
 import fontkit from '@pdf-lib/fontkit'
 import {
-  PDFArray, PDFDict, PDFDocument, PDFName, EncryptedPDFError, TextRenderingMode,
+  PDFArray, PDFDict, PDFDocument, PDFName, TextRenderingMode,
   beginText, endText, popGraphicsState, pushGraphicsState, setFontAndSize,
   setTextMatrix, setTextRenderingMode, showText,
 } from 'pdf-lib'
@@ -10,20 +10,8 @@ export type OcrLayers = Map<number, TextItem[]>
 
 // Add a text stream to the original pages without re-rendering the scan,
 // re-encoding its images or turning pages with native text into pictures.
-export async function createSearchablePdf(source: Uint8Array, layers: OcrLayers, fontBytes: Uint8Array) {
+export async function addRecognizedText(pdf: PDFDocument, layers: OcrLayers, fontBytes: Uint8Array) {
   if (!layers.size) throw Error('Recognize some text before saving a searchable copy.')
-  const pdf = await PDFDocument.load(source, { updateMetadata: false }).catch(error => {
-    // The CommonJS distribution of pdf-lib can drop its custom error prototype.
-    if (error instanceof EncryptedPDFError || error?.message === new EncryptedPDFError().message) {
-      throw Error('Searchable PDF export is unavailable for encrypted files.')
-    }
-    throw Error('Markup could not read this PDF for export. The original is unchanged.')
-  })
-  for (const [, object] of pdf.context.enumerateIndirectObjects()) {
-    if (object instanceof PDFDict && object.has(PDFName.of('ByteRange')) && object.has(PDFName.Contents)) {
-      throw Error('Adding text would invalidate a digital signature. Use an unsigned copy.')
-    }
-  }
   pdf.registerFontkit(fontkit)
   const font = await pdf.embedFont(fontBytes)
   const verticalScale = font.sizeAtHeight(1)
@@ -60,5 +48,4 @@ export async function createSearchablePdf(source: Uint8Array, layers: OcrLayers,
     }
     page.pushOperators(endText(), popGraphicsState())
   }
-  return pdf.save({ updateFieldAppearances: false })
 }

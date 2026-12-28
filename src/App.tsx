@@ -14,16 +14,16 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import TabBar from './components/TabBar'
 import { openDroppedFiles } from './lib/documentActions'
 import { saveAnnotations } from './lib/persistence'
-import { cancelRecognition, showRecognition, useRecognition } from './lib/recognition'
+import { cancelPdfTask, showRecognition, usePdfTask } from './lib/pdfTasks'
 
-function RecognitionProgress() {
-  const task = useRecognition(s => s.task)
+function PdfTaskProgress() {
+  const task = usePdfTask(s => s.task)
   if (!task) return null
   return (
     <div className="fixed z-40 bottom-5 right-6 rounded-xl bg-white shadow-soft-lg border border-black/10 p-3 w-72">
       <div className="flex items-center justify-between gap-3 text-sm">
         <span role="status">{task.label}</span>
-        {!task.saving && <button onClick={cancelRecognition} className="text-blue-700 text-[13px]">Cancel</button>}
+        {!task.saving && <button onClick={cancelPdfTask} className="text-blue-700 text-[13px]">Cancel</button>}
       </div>
       <progress aria-label={task.label} className="w-full h-1.5 mt-2 block accent-blue-600" value={task.progress} />
     </div>
@@ -34,7 +34,7 @@ export default function App() {
   const ui = useUIStore()
   const { loading, saveError, error, menu, notice } = ui
   const panels = panelLayout(ui)
-  const recognizing = useRecognition(s => !!s.task)
+  const taskLabel = usePdfTask(s => s.task?.label)
   const searchActive = useSearchStore(s => s.isActive)
   const pdf = useDocumentStore(s => s.pdfDocument)
   const fileName = useDocumentStore(s => s.fileName)
@@ -67,11 +67,11 @@ export default function App() {
               {panels.navigation && <Sidebar side="navigation" maxWidth={panels.maxWidth} />}
               <div className="relative flex min-w-0 flex-1">
                 <PDFViewer />
-                {searchActive && <SearchBar onRecognize={showRecognition} recognizing={recognizing} />}
+                {searchActive && <SearchBar onRecognize={showRecognition} taskLabel={taskLabel} />}
               </div>
               {panels.annotations && <Sidebar side="annotations" maxWidth={panels.maxWidth} />}
             </main>
-            <RecognitionProgress />
+            <PdfTaskProgress />
             {menu && <AnnotationMenu />}
           </>
         ) : <Welcome />}

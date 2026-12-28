@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from '
 import {
   Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File,
   FolderOpen, GalleryVertical, Highlighter, Keyboard, MessageSquarePlus, Minus, PanelLeft, PanelRight, PanelTop,
-  Plus, Search, X, FileDown, ScanText, Undo2, Redo2, FileSearch, SquareArrowOutUpRight, AppWindow, Columns2,
+  Plus, Search, X, FileDown, FilePenLine, ScanText, Undo2, Redo2, FileSearch, SquareArrowOutUpRight, AppWindow, Columns2,
 } from 'lucide-react'
 import { useDocumentStore } from '../../stores/documentStore'
 import { useViewStore } from '../../stores/viewStore'
@@ -14,7 +14,7 @@ import { useSearchStore } from '../../stores/searchStore'
 import { chooseDocument, exportNotes } from '../../lib/documentActions'
 import { closeTab, duplicateWindow, moveTabToWindow, useTabs, viewSideBySide } from '../../lib/tabs'
 import { useHistory, changeHistory } from '../../lib/history'
-import { showPdfExport, showRecognition, useRecognition } from '../../lib/recognition'
+import { showAnnotatedExport, showSearchableExport, showRecognition, usePdfTask } from '../../lib/pdfTasks'
 import { modifier } from '../../hooks/useKeyboardShortcuts'
 import { highlightSelection, startComment, toggleHighlight } from '../../hooks/useTextSelection'
 import { Swatches } from '../FloatingColorPicker/FloatingColorPicker'
@@ -97,7 +97,7 @@ export default function Toolbar() {
   const viewMode = useViewStore(s => s.viewMode)
   const { nextPage, previousPage, setZoom, setViewMode } = useViewStore.getState()
   const { canUndo, canRedo } = useHistory()
-  const recognizing = useRecognition(s => !!s.task)
+  const taskLabel = usePdfTask(s => s.task?.label)
   const ui = useUIStore()
   const { togglePanel, toolbarVisible, saveError, tool } = ui
   const panels = panelLayout(ui)
@@ -199,9 +199,12 @@ export default function Toolbar() {
           <button className="menu-item" onClick={viewSideBySide}><Columns2 />View side by side</button>
           {multipleTabs && <button className="menu-item" onClick={moveTabToWindow}><AppWindow />Move tab to new window</button>}
           <hr />
+          <button className="menu-item" disabled={!!taskLabel} onClick={showAnnotatedExport}>
+            <FilePenLine />Save annotated PDF…<kbd className="ml-auto">{modifier}+Shift+S</kbd>
+          </button>
           <button className="menu-item" onClick={exportNotes}><FileDown />Export notes…<kbd className="ml-auto">{modifier}+E</kbd></button>
-          <button className="menu-item" disabled={recognizing} onClick={showRecognition}><ScanText />Recognize text…</button>
-          <button className="menu-item" disabled={recognizing} onClick={showPdfExport}><FileSearch />Save searchable PDF…</button>
+          <button className="menu-item" disabled={!!taskLabel} onClick={showRecognition}><ScanText />Recognize text…</button>
+          <button className="menu-item" disabled={!!taskLabel} onClick={showSearchableExport}><FileSearch />Save searchable PDF…</button>
           <hr />
           <button className="menu-item" disabled={!canUndo} onClick={() => changeHistory(false)}><Undo2 />Undo<kbd className="ml-auto">{modifier}+Z</kbd></button>
           <button className="menu-item" disabled={!canRedo} onClick={() => changeHistory(true)}><Redo2 />Redo<kbd className="ml-auto">{modifier}+Shift+Z</kbd></button>

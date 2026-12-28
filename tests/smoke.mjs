@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
 import { _electron as electron } from 'playwright-core'
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { makePDF } from './long-document.mjs'
 import { makeFieldGuide, makeHandout, makeScan } from './reader-documents.mjs'
 
@@ -351,6 +352,61 @@ async function checkPanels() {
   console.log('Navigation and annotations have independent controls and fit narrow windows')
 }
 
+async function readAnnotatedCopy(filename) {
+  const output = path.join(profile, filename)
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async (_window, options) => {
+      if (!options.defaultPath.endsWith(' - annotated.pdf')) throw Error('Unexpected PDF output suggestion')
+      return { canceled: false, filePath }
+    }
+  }, output)
+  await click('Save a copy…')
+  await page.getByText('Annotated PDF saved.').waitFor()
+  const task = getDocument({
+    data: new Uint8Array(await readFile(output)), standardFontDataUrl: 'node_modules/pdfjs-dist/standard_fonts/',
+  })
+  try {
+    const pdf = await task.promise
+    const first = await pdf.getPage(1)
+    return {
+      marks: await first.getAnnotations(), outline: await pdf.getOutline(),
+      text: (await first.getTextContent()).items.map(item => item.str).join(''),
+    }
+  } finally {
+    await task.destroy()
+  }
+}
+
+async function checkAnnotatedExport() {
+  const original = await readFile(sample)
+  await click('More options')
+  await shot('more-options')
+  await page.getByRole('button', { name: /^Save annotated PDF/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Save annotated PDF' })
+  const notes = dialog.getByLabel(/Add bookmark notes/)
+  assert.equal(await notes.isChecked(), false)
+  await shot('annotated-export')
+  const { marks, outline, text } = await readAnnotatedCopy('Shared.pdf')
+  assert.deepEqual(marks.map(mark => mark.subtype), ['Highlight', 'Text'])
+  assert.deepEqual([...marks[0].color], [255, 120, 174])
+  assert.equal(marks[1].contentsObj.str, commentText)
+  assert.equal(outline[0].title, 'Review on Monday')
+  assert.ok(outline[0].bold && outline[0].italic)
+  assert.deepEqual([...outline[0].color], [29, 78, 216])
+  assert.match(text, /Spring in the glasshouse/)
+  await key('Mod+Shift+s')
+  for (const name of [/Highlights/, /Comments/, /Bookmarks/]) await dialog.getByLabel(name).uncheck()
+  assert.ok(await byName('Save a copy…').isDisabled())
+  await dialog.getByLabel(/Bookmarks/).check()
+  await notes.check()
+  await page.getByText('Annotated PDF saved.').waitFor({ state: 'hidden' })
+  const selected = await readAnnotatedCopy('Bookmarks only.pdf')
+  assert.equal(selected.marks.length, 1)
+  assert.equal(selected.marks[0].contentsObj.str, 'Review on Monday\nCheck the planting schedule.')
+  assert.deepEqual(await readFile(sample), original)
+  console.log('Annotated copies preserve styled bookmarks, honor sharing choices and leave the original intact')
+}
+
 async function checkReferenceWindow() {
   await key('Mod+0')
   await key('Mod+Shift+b')
@@ -489,6 +545,10 @@ try {
   await page.locator('.textLayer span').first().waitFor({state: 'attached'})
   await shot('reader')
   console.log('Opened sample with bundled worker')
+  await key('Mod+Shift+s')
+  await page.getByText('Add a highlight, comment or bookmark to this document first.').waitFor()
+  assert.ok(await byName('Save a copy…').isDisabled())
+  await key('Escape')
   await key('Mod+f')
   const find = page.getByRole('textbox', { name: 'Find in document' })
   await find.fill('Bed')
@@ -550,6 +610,7 @@ try {
   await page.getByText('Review on Monday').waitFor()
   await checkBookmarkFormat()
   await checkPanels()
+  await checkAnnotatedExport()
   const output = path.join(profile, 'Notes.md')
   await app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath })
@@ -613,6 +674,9 @@ try {
   await key('Enter')
   await activeTab(protectedPDF).waitFor()
   await waitPage(1)
+  await key('Mod+Shift+s')
+  await page.getByText('PDF export is unavailable for password-protected files.').waitFor()
+  assert.equal(await page.getByRole('dialog').count(), 0)
   await click('More options')
   await click('Recognize text…')
   await page.getByText(/For password-protected files/).waitFor()
@@ -654,6 +718,14 @@ try {
   await key('Mod+h')
   await page.locator('.highlight-rect').first().waitFor()
   assert.match(await annotations().locator('article p').first().innerText(), /^garden$/i)
+  await key('Mod+Shift+s')
+  const includeOcr = page.getByLabel(/Include recognized text/)
+  assert.equal(await includeOcr.isChecked(), false)
+  await includeOcr.check()
+  const sharedScan = await readAnnotatedCopy('Shared scan.pdf')
+  assert.equal(sharedScan.marks[0].subtype, 'Highlight')
+  assert.match(sharedScan.text, /garden/i)
+  assert.equal(sharedScan.outline, null)
   await key('Mod+z')
   await page.locator('.highlight-rect').first().waitFor({ state: 'detached' })
   console.log('Keyboard selection and highlighting on a scanned page OK')

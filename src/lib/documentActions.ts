@@ -7,7 +7,7 @@ import { notify, showError, useUIStore } from '../stores/uiStore'
 import { formatNotes } from './markdown'
 import { watchHistory } from './history'
 import { restoreAnnotations, restorePreferences, saveAnnotations, savePosition, watchChanges } from './persistence'
-import { useRecognition } from './recognition'
+import { usePdfTask } from './pdfTasks'
 import { startTabs } from './tabs'
 
 function requestPassword(retry: boolean) {
@@ -74,9 +74,9 @@ async function canClose() {
   const name = useDocumentStore.getState().fileName
   const { editor } = useUIStore.getState()
   if (editor && !confirm(`Discard the unfinished ${'title' in editor ? 'bookmark' : 'comment'} in ${name}?`)) return false
-  const task = useRecognition.getState().task
+  const task = usePdfTask.getState().task
   if (task?.saving) return false
-  if (task && !confirm('Cancel text recognition in ' + name + ' and close?')) return false
+  if (task && !confirm('Cancel the current task in ' + name + ' and close?')) return false
   await savePosition()
   return await saveAnnotations() || confirm('Could not save ' + name + '. Close and discard unsaved annotations?')
 }

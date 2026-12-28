@@ -4,10 +4,14 @@ import test from 'node:test'
 import { degrees, PDFDocument, PDFHexString, rgb } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { recognizedText } from '../src/lib/ocr.ts'
-import { createSearchablePdf } from '../src/lib/searchablePdf.ts'
+import { createPdfCopy } from '../src/lib/pdfCopy.ts'
 
 const fonts = 'node_modules/pdfjs-dist/standard_fonts/'
 const font = await readFile(fonts + 'LiberationSans-Regular.ttf')
+
+function createSearchablePdf(source, layers, fontBytes) {
+  return createPdfCopy(source, { ocr: { layers, fontBytes } })
+}
 
 async function open(t, bytes) {
   // PDF.js may transfer the underlying buffer to its worker.

@@ -18,13 +18,13 @@ export async function writeMarkdown(filePath: string, content: string) {
   await writeExport(filePath, content, '.md')
 }
 
-export async function writeSearchablePdf(source: string, filePath: string, data: Uint8Array) {
+export async function writePdfCopy(source: string, filePath: string, data: Uint8Array) {
   if (!(data instanceof Uint8Array)) throw new Error('Invalid PDF data.')
-  if (data.byteLength > MAX_PDF_BYTES) throw new Error('The searchable PDF exceeds the 500 MB size limit.')
+  if (data.byteLength > MAX_PDF_BYTES) throw new Error('The PDF copy exceeds the 500 MB size limit.')
   const pdf = Buffer.from(data.buffer, data.byteOffset, data.byteLength)
   if (!/^%PDF-[12]\.\d/.test(pdf.toString('latin1', 0, 8)) ||
       !/%%EOF\s*$/.test(pdf.subarray(-128).toString('latin1'))) {
-    throw new Error('The searchable PDF is incomplete. No file was saved.')
+    throw new Error('The PDF copy is incomplete. No file was saved.')
   }
   await writeExport(filePath, pdf, '.pdf', source)
 }
@@ -38,7 +38,7 @@ async function writeExport(filePath: string, content: string | Uint8Array, exten
   }
   const previous = await existingFile(filePath)
   if (source) {
-    // A junction, symlink or Windows short path can also lead back to the scan.
+    // A junction, symlink or Windows short path can also lead back to the source PDF.
     const original = previous && await stat(source, { bigint: true })
     if (!path.relative(source, filePath) ||
         (original && previous && original.dev === previous.dev && original.ino === previous.ino)) {
