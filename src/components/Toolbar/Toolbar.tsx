@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import {
-  Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, SunMoon,
+  Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, Info, SunMoon,
   FolderOpen, GalleryVertical, Keyboard, MessageSquarePlus, Minus, PanelLeft, PanelRight, PanelTop,
   Plus, Search, X, FileDown, FilePenLine, ScanText, Undo2, Redo2, FileSearch, SquareArrowOutUpRight, AppWindow, Columns2,
 } from 'lucide-react'
@@ -235,6 +235,7 @@ export default function Toolbar() {
             useUIStore.setState({ toolbarVisible: !toolbarVisible })
           }}><PanelTop />{toolbarVisible ? 'Auto-hide toolbar' : 'Keep toolbar visible'}<kbd className="ml-auto">{modifier}+Shift+T</kbd></button>
           <button className="menu-item" onClick={() => useUIStore.setState({ shortcuts: true })}><Keyboard />Keyboard shortcuts</button>
+          <button className="menu-item" onClick={() => useUIStore.setState({ pdfDialog: 'about' })}><Info />About Markup</button>
           <hr />
           <button className="menu-item" onClick={() => closeTab()}><X />Close tab<kbd className="ml-auto">{modifier}+W</kbd></button>
         </div>}

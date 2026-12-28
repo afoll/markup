@@ -3,20 +3,15 @@ import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import path from 'node:path'
-import { Library } from '../db/database'
+import { isAppearance, Library } from '../db/database'
 import type { AnnotationChanges, Annotations, Appearance, ReadingPosition } from '../api'
 import { MAX_PDF_BYTES, writeMarkdown, writePdfCopy } from './exportFile'
 import { activate, applyAppearance, configureWindows, fromApp, ReaderWindow, siblings, type ReaderTab } from './windows'
 import { openLibrary, saveAnnotations } from './annotations'
+import { isPdf, pdfArguments } from './pdfArguments'
 
 let library: Library | undefined
 let appearance: Appearance = { theme: 'light', darkPages: true }
-
-function isAppearance(value: unknown): value is Appearance {
-  return !!value && typeof value === 'object' && 'theme' in value && 'darkPages' in value &&
-    (value.theme === 'light' || value.theme === 'dark' || value.theme === 'system') &&
-    typeof value.darkPages === 'boolean'
-}
 
 // A contributor checkout should never open a reader's installed library by
 // default. Smoke tests pass their own temporary profile on the command line.
@@ -25,10 +20,6 @@ if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
   mkdirSync(profile, { recursive: true })
   app.setPath('userData', profile)
   app.setPath('sessionData', profile)
-}
-
-function isPdf(file: unknown): file is string {
-  return typeof file === 'string' && path.isAbsolute(file) && path.extname(file).toLowerCase() === '.pdf'
 }
 
 function db() {
@@ -158,10 +149,7 @@ function registerHandlers() {
   })
   handle('get-preferences', () => db().getPreferences())
   handle('set-appearance', (_tab, value: Appearance) => {
-    if (!isAppearance(value)) throw new Error('Invalid appearance settings.')
-    const next = { theme: value.theme, darkPages: value.darkPages }
-    db().savePreferences({ appearance: next })
-    appearance = next
+    appearance = db().saveAppearance(value)
     applyAppearance(appearance)
   })
   handle('save-preferences', (_tab, preferences: Record<string, unknown>) => db().savePreferences(preferences))
@@ -187,10 +175,7 @@ function registerHandlers() {
   ipcMain.on('close-response', (event, accepted) => fromApp(event)?.respond?.(accepted === true))
 }
 
-const initialFiles = process.argv.slice(process.defaultApp ? 2 : 1)
-  .filter(arg => !arg.startsWith('-'))
-  .map(arg => path.resolve(arg))
-  .filter(isPdf)
+const initialFiles = pdfArguments(process.argv.slice(process.defaultApp ? 2 : 1))
 let ready = false
 function route(files: string[]) {
   if (ready) activate(files)

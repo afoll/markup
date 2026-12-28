@@ -57,4 +57,4 @@ Local Windows builds go to `release/<version>/` and are unsigned by default. See
 
 ## License
 
-Markup is available under the [MIT license](LICENSE). Packages include separate notices for third-party code, fonts and OCR data.
+Markup is available under the [MIT license](LICENSE). Open **About Markup** on the start screen or in the reader’s **⋯** menu to check the version and browse third-party notices offline. The Windows installation folder also contains `THIRD-PARTY-NOTICES.txt` and the Electron and Chromium licenses.

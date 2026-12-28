@@ -10,7 +10,7 @@ body:
     id: environment
     attributes:
       label: Markup version, operating system and installation method
-      placeholder: Windows 11 x64, Markup 1.2.0, ZIP
+      placeholder: Windows 11 x64, version from About Markup, ZIP
     validations:
       required: true
   - type: textarea

@@ -7,6 +7,7 @@ import path from 'node:path'
 // Markup even though npm also installs them for development. Resolve each
 // dependency from its importer so npm hoisting cannot change its attribution.
 const bundles = {
+  tailwindcss: [],
   react: [],
   'react-dom': ['scheduler'],
   zustand: ['use-sync-external-store'],
@@ -34,7 +35,35 @@ async function read(dir, file) {
   return text
 }
 
-const supplements = path.join(import.meta.dirname, 'licenses')
+const supplements = path.resolve('scripts/licenses')
+export const pdfResources = ['cmaps', 'iccs', 'standard_fonts', 'wasm']
+
+function bundledPackages() {
+  const packages = new Map()
+  for (const [entry, dependencies] of Object.entries(bundles)) {
+    const root = packageDir(entry, process.cwd())
+    packages.set(root, entry)
+    for (const name of dependencies) packages.set(packageDir(name, root), name)
+  }
+  return packages
+}
+
+// Rollup records the resolved modules in each emitted chunk. Check the
+// actual package directories so a second, nested version needs a notice too.
+export function assertBundleCoverage(moduleIds) {
+  const covered = bundledPackages()
+  for (const id of moduleIds) {
+    const file = id.replace(/^\0/, '').replaceAll('\\', '/')
+    const prefix = '/node_modules/'
+    const start = file.lastIndexOf(prefix)
+    if (start === -1) continue
+    const base = start + prefix.length
+    const name = file.slice(base).match(/^(?:@[^/]+\/)?[^/]+/)?.[0]
+    if (!name || !covered.has(path.normalize(file.slice(0, base) + name))) {
+      throw Error('Unattributed bundled dependency: ' + id + '. Review scripts/notices.mjs.')
+    }
+  }
+}
 
 async function packageNotice(name, dir) {
   // The Fontkit fork omits the upstream license file from its npm tarball.
@@ -51,19 +80,19 @@ async function packageNotice(name, dir) {
   return text + '\n\n' + zlib.replace(/^\/\/ ?/gm, '').trim()
 }
 
-export async function collectNotices() {
+export async function collectNoticeEntries() {
   const sections = new Map()
-  for (const [entry, dependencies] of Object.entries(bundles)) {
-    const root = packageDir(entry, process.cwd())
-    for (const name of [entry, ...dependencies]) {
-      const dir = entry === name ? root : packageDir(name, root)
-      const info = JSON.parse(await read(dir, 'package.json'))
-      const heading = info.name + ' ' + info.version + ' · ' + info.license
-      if (!sections.has(heading)) sections.set(heading, await packageNotice(name, dir))
-    }
+  for (const [dir, name] of bundledPackages()) {
+    const info = JSON.parse(await read(dir, 'package.json'))
+    const heading = info.name + ' ' + info.version + ' · ' + info.license
+    if (!sections.has(heading)) sections.set(heading, await packageNotice(name, dir))
   }
 
-  for (const folder of ['cmaps', 'standard_fonts', 'wasm']) {
+  sections.set('modern-normalize · Tailwind Preflight', await read(supplements, 'modern-normalize.txt'))
+  sections.set('Source ports in pdf-lib', await read(supplements, 'pdf-lib.txt'))
+  sections.set('base64-arraybuffer · MIT', await read(supplements, 'base64-arraybuffer.txt'))
+
+  for (const folder of pdfResources) {
     const dir = path.join('node_modules/pdfjs-dist', folder)
     const files = (await readdir(dir)).filter(file => /^LICENSE(?:_|$)/.test(file)).sort()
     if (!files.length) throw Error('Missing PDF.js notices for ' + folder)
@@ -72,6 +101,12 @@ export async function collectNotices() {
 
   sections.set('Browser helpers bundled with Fontkit and Tesseract.js', await read(supplements, 'browser-shims.txt'))
   sections.set('Tesseract.js worker', await read('node_modules/tesseract.js/dist', 'worker.min.js.LICENSE.txt'))
+  // These are compiled into the OCR core and are invisible to Rollup.
+  const core = JSON.parse(await read('node_modules/tesseract.js-core', 'package.json'))
+  if (core.version !== '7.0.0') throw Error('Review OCR core submodules and update scripts/licenses/ocr for ' + core.version)
+  for (const component of ['leptonica', 'giflib', 'libjpeg', 'libpng', 'libtiff', 'libwebp', 'openlibm', 'zlib']) {
+    sections.set('OCR · ' + component, await read(supplements, 'ocr/' + component + '.txt'))
+  }
   // Only the trained data is copied. The npm wrapper declares MIT while the
   // model repository distributes the actual English model under Apache-2.0.
   const model = JSON.parse(await read('node_modules/@tesseract.js-data/eng', 'package.json'))
@@ -81,5 +116,10 @@ export async function collectNotices() {
     'https://github.com/naptha/tessdata/blob/gh-pages/LICENSE',
     'The Apache License is included with tesseract.js-core above.',
   ].join('\n'))
-  return Array.from(sections, ([heading, text]) => heading + '\n\n' + text).join('\n\n\n') + '\n'
+  return Array.from(sections)
+}
+
+export async function collectNotices() {
+  const entries = await collectNoticeEntries()
+  return entries.map(([heading, text]) => heading + '\n\n' + text).join('\n\n\n') + '\n'
 }

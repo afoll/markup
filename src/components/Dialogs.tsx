@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, Monitor, Moon, Sun, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, FileText, Library, Monitor, Moon, Sun, X } from 'lucide-react'
+import { version } from '../../package.json'
+import license from '../../LICENSE?raw'
 import type { Appearance } from '../../electron/api'
 import { useUIStore, type BookmarkDraft } from '../stores/uiStore'
 import { bookmarkTitleStyle, useBookmarkStore } from '../stores/bookmarkStore'
@@ -14,7 +16,7 @@ import { useDocumentStore } from '../stores/documentStore'
 import { useViewStore } from '../stores/viewStore'
 import { recognize, clearRecognition, saveAnnotatedCopy } from '../lib/pdfTasks'
 
-function Dialog({ title, close, children }: { title: string, close: () => void, children: ReactNode }) {
+function Dialog({ title, close, children, wide }: { title: string, close: () => void, children: ReactNode, wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current!
@@ -24,13 +26,64 @@ function Dialog({ title, close, children }: { title: string, close: () => void, 
   }, [])
   return (
     <dialog ref={ref} onCancel={close} aria-label={title}
-      className="m-auto w-[390px] rounded-2xl p-6 text-sm shadow-xl backdrop:bg-black/20">
+      className={`m-auto ${wide ? 'w-[620px]' : 'w-[390px]'} rounded-2xl p-6 text-sm shadow-xl backdrop:bg-black/20`}>
       <div className="flex items-center justify-between mb-4">
         <h2 className="font-semibold text-lg">{title}</h2>
         <button className="tool" aria-label="Close dialog" onClick={close}><X /></button>
       </div>
       {children}
     </dialog>
+  )
+}
+
+function AboutDialog() {
+  const [view, setView] = useState<'about' | 'license' | 'notices'>('about')
+  const [entries, setEntries] = useState<[string, string][]>([])
+  const [selected, select] = useState(0)
+  const [failed, setFailed] = useState(false)
+  const close = () => useUIStore.setState({ pdfDialog: false })
+  const notices = view === 'notices'
+  async function openNotices() {
+    try {
+      const { default: list } = await import('virtual:markup-licenses')
+      setEntries([...list].sort(([a], [b]) => a.localeCompare(b)))
+      setView('notices')
+    } catch {
+      setFailed(true)
+    }
+  }
+  if (view !== 'about') return (
+    <Dialog key={view} wide title={notices ? 'Third-party licenses' : 'Markup license'} close={close}>
+      {notices && <select className="field mb-3" aria-label="Component" value={selected}
+        onChange={e => select(Number(e.target.value))}>
+        {entries.map(([name], i) => <option key={name} value={i}>{name}</option>)}
+      </select>}
+      <pre key={selected} tabIndex={0} aria-label="License text"
+        className="rounded-lg border border-edge bg-panel p-4 h-[min(50vh,420px)] overflow-y-auto whitespace-pre-wrap break-words select-text text-xs leading-relaxed">
+        {notices ? entries[selected][1] : license}
+      </pre>
+      <div className="flex justify-between items-center mt-4">
+        <button className="flex items-center gap-1 text-action" onClick={() => setView('about')}><ChevronLeft size={16} />About Markup</button>
+        <button className="primary" onClick={close}>Done</button>
+      </div>
+    </Dialog>
+  )
+  return (
+    <Dialog key={view} title="About Markup" close={close}>
+      <div className="flex items-center gap-4 my-5">
+        <img src="./icon.png" alt="" draggable={false} className="w-16 rounded-2xl shadow-soft" />
+        <div>
+          <p className="font-semibold select-text">Version {version}</p>
+          <p className="text-[13px] mt-1 text-gray-500">Read, annotate and search PDFs offline.</p>
+        </div>
+      </div>
+      <hr />
+      <button className="menu-item" onClick={() => setView('license')}><FileText />Markup license (MIT)<ChevronRight className="ml-auto" /></button>
+      <button className="menu-item" onClick={openNotices}><Library />Third-party licenses<ChevronRight className="ml-auto" /></button>
+      {failed && <p className="text-danger text-xs" role="alert">Couldn’t load the notices. See THIRD-PARTY-NOTICES.txt in the installation folder.</p>}
+      <hr />
+      <p className="text-xs leading-relaxed mt-3 text-gray-500">The installation folder also includes the Electron and Chromium license files.</p>
+    </Dialog>
   )
 }
 
@@ -297,6 +350,7 @@ export default function Dialogs() {
     </Dialog>
   )
   if (pdfDialog === 'appearance') return <AppearanceDialog />
+  if (pdfDialog === 'about') return <AboutDialog />
   if (pdfDialog === 'searchable') return <SearchablePdfDialog />
   if (pdfDialog === 'annotated') return <AnnotatedPdfDialog />
   if (pdfDialog === 'recognize') return <RecognitionDialog />

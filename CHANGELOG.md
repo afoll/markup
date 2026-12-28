@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.1
+
+- Open **About Markup** on the start screen or in the reader’s **⋯** menu to check the version and browse licenses offline.
+- Check reading preferences and annotations before saving, including edits merged from another window. Invalid changes leave the saved annotations intact.
+- Include PDF.js’s color profile for offline CMYK rendering and handle PDF filenames that start with a hyphen.
+- Expand attribution for the interface, PDF tools and OCR libraries. The Windows release checks verify the license files in both downloads.
+
 ## 1.7.0
 
 - Underline selected text with **Ctrl+U** or strike it through with **Ctrl+Shift+X**. Each tool also works on recognized text and can stay on for repeated selections.

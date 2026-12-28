@@ -4,6 +4,8 @@ Use [issues](https://github.com/afoll/markup/issues) for reproducible bugs and d
 
 ## Local setup
 
+**Cloned before the 1.7.1 history cleanup?** Save any unpublished changes, clone the repository into a new folder and apply your changes there. Merging an older branch directly can bring removed files back into the public history. Existing release tags point to the same source trees under new commit IDs.
+
 Use Node.js 24 and npm. Run `npm ci` in a fresh clone, then `npm start`. Vite launches Electron and serves the renderer on the loopback interface. One command starts both processes. Development and preview use a separate **Markup Development** profile.
 
 See [How Markup works](docs/architecture.md) for the process boundaries, page coordinates and autosave flow. Preserve compatibility with existing libraries. Use a temporary database to test a migration.
@@ -15,6 +17,10 @@ See [How Markup works](docs/architecture.md) for the process boundaries, page co
 3. On Windows, run `npm run smoke` to exercise the built application in a disposable profile. Set `MARKUP_FULL_OCR=1` to recognize all pages of the generated scan. The tests use invented examples and a blank password-protected fixture. Screenshots stay in `dist/screens/`.
 4. Run `npm audit --audit-level=high` and review the full report, including build dependencies. Update the lockfile with npm when changing packages. If a dependency ships in the reader, update [the notice collector](scripts/notices.mjs).
 5. Check the diff for personal information, generated packages and unrelated changes. Use generated examples when sharing a screenshot or reproducing a PDF issue. Include the checks you ran and any gaps in your pull request.
+
+## Third-party notices
+
+The About dialog and `THIRD-PARTY-NOTICES.txt` use the same [notice collector](scripts/notices.mjs). Production builds check the modules in each emitted JavaScript chunk against the packages in that list. Review copied files, CSS, WebAssembly and code embedded in upstream packages separately. Keep supplemental notices and their sources in [scripts/licenses](scripts/licenses). When upgrading the OCR core, check the libraries enabled in its upstream build before updating the version guard.
 
 ## Windows packages
 

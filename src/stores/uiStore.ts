@@ -23,7 +23,7 @@ type UI = {
   editor: BookmarkDraft | CommentDraft | null
   tool: TextMarkStyle | 'comment' | null
   shortcuts: boolean
-  pdfDialog: false | 'recognize' | 'searchable' | 'annotated' | 'appearance'
+  pdfDialog: false | 'recognize' | 'searchable' | 'annotated' | 'appearance' | 'about'
   appearance: Appearance
   notice: string | null
   menu: { type: MenuType, id: string, x: number, y: number } | null

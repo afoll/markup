@@ -86,6 +86,60 @@ test('reads the original SQLite schema and saves edits across restarts', t => {
   }
 })
 
+test('preferences reject unknown keys and invalid values without writing partial changes', t => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  const appearance = { theme: 'system', darkPages: true }
+  db.saveAppearance(appearance)
+  db.savePreferences({ sidebarWidth: 225, annotationsWidth: 440, zoomMode: 'custom', zoom: 125 })
+  const before = db.getPreferences()
+  assert.deepEqual(before.appearance, appearance)
+  for (const bad of [
+    null, [], { appearance }, { surprise: 2 }, { sidebarOpen: undefined },
+    { toolbarVisible: 1 }, { sidebarWidth: 224 }, { annotationsWidth: 441 }, { annotationsTab: 'bookmarks' },
+    { activePanel: 'hidden' }, { zoom: Infinity }, { zoomMode: 'fit' }, { viewMode: 'spread' }, { color: 'lime' },
+  ]) {
+    assert.throws(() => db.savePreferences(bad && !Array.isArray(bad) ? { zoom: 250, ...bad } : bad), /Invalid reading/)
+  }
+  for (const bad of [null, {}, { theme: 'sepia', darkPages: true }, { theme: 'dark', darkPages: 'yes' }]) {
+    assert.throws(() => db.saveAppearance(bad), /Invalid appearance/)
+  }
+  assert.deepEqual(db.getPreferences(), before)
+})
+
+test('invalid edits cannot clear a list or advance the revision, including edits from a stale window', t => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  const { annotations: empty } = openLibrary(db, pdf, original)
+  const first = saveAnnotations(db, original, { base: empty, bookmarks: [bookmark], highlights: [highlight] })
+  const second = saveAnnotations(db, original, { base: first, comments: [comment] })
+  for (const base of [first, second]) {
+    for (const fields of [{ id: '' }, { id: 'a\0b' }, { pageNum: 0 }, { pageNum: 1.5 },
+      { timestamp: NaN }, { timestamp: -1 }, { timestamp: Number.MAX_SAFE_INTEGER }]) {
+      for (const [key, mark] of [['bookmarks', bookmark], ['highlights', highlight], ['comments', comment]]) {
+        assert.throws(() => saveAnnotations(db, original, { base, [key]: [{ ...mark, ...fields }] }), /Invalid/)
+      }
+    }
+    for (const bad of [{ text: 9 }, { text: ' ' }, { rects: Array(1) }]) {
+      assert.throws(() => saveAnnotations(db, original, {
+        base, bookmarks: [], highlights: [{ ...highlight, ...bad }],
+      }), /Invalid highlight/)
+    }
+    for (const bad of [{ title: ' ' }, { note: 9 }, { order: 0.5 }, { order: -1 }]) {
+      assert.throws(() => saveAnnotations(db, original, {
+        base, highlights: [], bookmarks: [{ ...bookmark, ...bad }],
+      }), /Invalid bookmark/)
+    }
+    assert.throws(() => saveAnnotations(db, original, { base, comments: null }), /Invalid annotation list/)
+    assert.throws(() => saveAnnotations(db, original, { base, comments: [comment, comment] }), /Duplicate/)
+  }
+  for (const base of [null, { ...first, bookmarks: {} }, { ...first, highlights: [null] },
+    { ...first, revision: -1 }, { ...second, revision: second.revision + 1 }]) {
+    assert.throws(() => saveAnnotations(db, original, { base, highlights: [] }), /Invalid/)
+  }
+  assert.deepEqual(db.readAnnotations(original), second)
+})
+
 test('failed annotation writes roll back without changing either document', t => {
   const library = new Library(':memory:')
   t.after(() => library.close())

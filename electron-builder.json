@@ -10,8 +10,7 @@
     "dist",
     "!dist/screens/**",
     "!dist/THIRD-PARTY-NOTICES.txt",
-    "dist-electron",
-    "public/icon.png"
+    "dist-electron"
   ],
   "extraFiles": [
     { "from": "LICENSE", "to": "LICENSE" },

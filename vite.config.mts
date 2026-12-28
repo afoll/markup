@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
+import { assertBundleCoverage, collectNoticeEntries, pdfResources } from './scripts/notices.mjs'
 import react from '@vitejs/plugin-react'
 import electron from 'vite-plugin-electron'
 import { cpSync, createReadStream, mkdirSync } from 'node:fs'
@@ -12,11 +13,35 @@ const ocrAssets = new Map([
   ['eng.traineddata.gz', 'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'],
 ])
 
+function checkAttribution(): Plugin {
+  return {
+    name: 'check-attribution',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk') continue
+        assertBundleCoverage(Object.keys(chunk.modules).filter(id => chunk.modules[id].renderedLength > 0))
+      }
+    },
+  }
+}
+
 export default defineConfig({
   base: './',
   server: { host: '127.0.0.1' },
+  worker: { plugins: () => [checkAttribution()] },
   plugins: [
     react(),
+    checkAttribution(),
+    {
+      name: 'offline-licenses',
+      resolveId(id) {
+        if (id === 'virtual:markup-licenses') return '\0' + id
+      },
+      async load(id) {
+        if (id === '\0virtual:markup-licenses') return 'export default ' + JSON.stringify(await collectNoticeEntries())
+      },
+    },
     electron([
       {
         // Main process entry file
@@ -29,6 +54,7 @@ export default defineConfig({
           }
         },
         vite: {
+          plugins: [checkAttribution()],
           build: {
             outDir: 'dist-electron/main',
             rollupOptions: {
@@ -44,6 +70,7 @@ export default defineConfig({
           if (!process.env.VITE_SKIP_ELECTRON_LAUNCH) options.reload()
         },
         vite: {
+          plugins: [checkAttribution()],
           build: {
             outDir: 'dist-electron/preload'
           }
@@ -63,7 +90,7 @@ export default defineConfig({
       writeBundle() {
         mkdirSync('dist/ocr', { recursive: true })
         for (const [name, file] of ocrAssets) cpSync(file, 'dist/ocr/' + name)
-        for (const dir of ['cmaps', 'standard_fonts', 'wasm']) {
+        for (const dir of pdfResources) {
           cpSync(`node_modules/pdfjs-dist/${dir}`, `dist/${dir}`, { recursive: true })
         }
       },

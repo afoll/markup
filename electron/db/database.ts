@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { AnnotationChanges, Annotations, BookmarkRecord, BookmarkStyle, CommentRecord, HighlightRecord, RecentFile } from '../api'
+import type { AnnotationChanges, Annotations, Appearance, BookmarkRecord, BookmarkStyle, CommentRecord, HighlightRecord, RecentFile } from '../api'
 
 function validateFraction(fraction: number) {
   if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) throw new Error('Invalid page position')
@@ -16,30 +16,83 @@ interface FileRecord {
   last_opened: number
 }
 
+const colors = ['yellow', 'green', 'blue', 'pink', 'orange']
+function validText(value: unknown) {
+  return typeof value === 'string' && value.trim().length > 0 && !value.includes('\0')
+}
+
+function validMark(mark: HighlightRecord | BookmarkRecord | CommentRecord) {
+  return mark && validText(mark.id)
+    && Number.isSafeInteger(mark.pageNum) && mark.pageNum >= 1
+    && Number.isSafeInteger(mark.timestamp) && mark.timestamp >= 0 && mark.timestamp <= 8_640_000_000_000_000
+}
+
 function validateHighlight(mark: HighlightRecord) {
-  if (!['yellow', 'green', 'blue', 'pink', 'orange'].includes(mark.color)
+  if (!validMark(mark) || !validText(mark.text) || !colors.includes(mark.color)
       || !['highlight', 'underline', 'strikethrough'].includes(mark.style)
       || !Array.isArray(mark.rects) || mark.rects.length === 0
-      || !mark.rects.every(r => r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0)) {
+      || !Array.from(mark.rects).every(r => r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0)) {
     throw new Error('Invalid highlight data. The saved annotations have been left intact.')
   }
   return mark
 }
 
-function validateStyle(style: BookmarkStyle) {
-  if ((style.color !== undefined && (typeof style.color !== 'string' || !/^#[\da-f]{6}$/i.test(style.color))) ||
-      (style.bold !== undefined && typeof style.bold !== 'boolean') ||
-      (style.italic !== undefined && typeof style.italic !== 'boolean')) throw Error('Invalid bookmark formatting')
-  return style
+function validateBookmark(mark: BookmarkRecord) {
+  if (!validMark(mark) || !validText(mark.title) || !Number.isSafeInteger(mark.order) || mark.order < 0
+      || (mark.note !== undefined && (typeof mark.note !== 'string' || mark.note.includes('\0')))
+      || (mark.color !== undefined && (typeof mark.color !== 'string' || !/^#[\da-f]{6}$/i.test(mark.color)))
+      || (mark.bold !== undefined && typeof mark.bold !== 'boolean')
+      || (mark.italic !== undefined && typeof mark.italic !== 'boolean')) throw Error('Invalid bookmark data')
+  if (mark.fraction !== undefined) validateFraction(mark.fraction)
+  return mark
 }
 
 function validateComment(mark: CommentRecord) {
-  if (!Number.isSafeInteger(mark.pageNum) || mark.pageNum < 1 ||
-      !Number.isFinite(mark.x) || mark.x < 0 || !Number.isFinite(mark.y) || mark.y < 0 ||
-      typeof mark.text !== 'string' || !mark.text.trim() || !Number.isSafeInteger(mark.timestamp)) {
+  if (!validMark(mark) || !validText(mark.text) ||
+      !Number.isFinite(mark.x) || mark.x < 0 || !Number.isFinite(mark.y) || mark.y < 0) {
     throw Error('Invalid page comment')
   }
   return mark
+}
+
+type Batch = Omit<AnnotationChanges, 'base'>
+
+function validateBatch(batch: Batch) {
+  function check<T extends { id: string }>(items: T[] | undefined, validate: (item: T) => T) {
+    if (items === undefined) return
+    if (!Array.isArray(items)) throw Error('Invalid annotation list')
+    const ids = new Set<string>()
+    for (const item of items) {
+      validate(item)
+      if (ids.has(item.id)) throw Error('Duplicate annotation ID')
+      ids.add(item.id)
+    }
+  }
+  check(batch.highlights, validateHighlight)
+  check(batch.bookmarks, validateBookmark)
+  check(batch.comments, validateComment)
+}
+
+export function isAppearance(value: unknown): value is Appearance {
+  return !!value && typeof value === 'object' && !Array.isArray(value) && 'theme' in value && 'darkPages' in value &&
+    (value.theme === 'light' || value.theme === 'dark' || value.theme === 'system') &&
+    typeof value.darkPages === 'boolean'
+}
+
+// Appearance has its own handler, since it must also update the native theme.
+function validPreference(key: string, value: unknown) {
+  switch (key) {
+    case 'sidebarOpen': case 'annotationsOpen': case 'toolbarVisible': return typeof value === 'boolean'
+    case 'sidebarWidth': case 'annotationsWidth': return typeof value === 'number' && value >= 225 && value <= 440
+    case 'sidebarTab': return value === 'thumbnails' || value === 'bookmarks'
+    case 'annotationsTab': return value === 'highlights' || value === 'comments'
+    case 'activePanel': return value === 'navigation' || value === 'annotations'
+    case 'viewMode': return value === 'continuous' || value === 'single' || value === 'two-page'
+    case 'zoomMode': return value === 'custom' || value === 'fit-width' || value === 'fit-page' || value === 'fit-height'
+    case 'zoom': return typeof value === 'number' && value >= 25 && value <= 500
+    case 'color': return typeof value === 'string' && colors.includes(value)
+    default: return false
+  }
 }
 
 /** Use Electron's own SQLite runtime against the original Markup database. */
@@ -47,7 +100,7 @@ export class Library {
   private readonly db: DatabaseSync
 
   constructor(filePath: string) {
-    this.db = new DatabaseSync(filePath)
+    this.db = new DatabaseSync(filePath, { enableForeignKeyConstraints: true })
     this.db.exec(`
       PRAGMA busy_timeout = 3000;
       CREATE TABLE IF NOT EXISTS files (
@@ -264,16 +317,29 @@ export class Library {
   }
 
   updateAnnotations(fingerprint: string, changes: AnnotationChanges,
-    merge: (current: Annotations) => Omit<AnnotationChanges, 'base'>) {
+    merge: (current: Annotations) => Batch) {
     return this.transaction(() => {
       const file = this.identified(fingerprint)
-      const proposed = changes.base.revision === file.annotation_revision ? changes : merge(this.snapshot(file))
-      this.writeAnnotations(file.id, proposed)
+      const { base } = changes
+      if (!base || !Number.isSafeInteger(base.revision) || base.revision < 0 || base.revision > file.annotation_revision
+          || !Array.isArray(base.highlights) || !Array.isArray(base.bookmarks) || !Array.isArray(base.comments)) {
+        throw Error('Invalid annotation snapshot')
+      }
+      if (base.revision === file.annotation_revision) this.writeAnnotations(file.id, changes)
+      else {
+        // A stale edit is merged by ID. Validate both inputs before merging
+        // so invalid rows cannot be silently converted into deletions.
+        validateBatch(base)
+        validateBatch(changes)
+        this.writeAnnotations(file.id, merge(this.snapshot(file)))
+      }
       return this.readAnnotations(fingerprint)
     })
   }
 
-  private writeAnnotations(id: number | bigint, { highlights, bookmarks, comments }: Omit<AnnotationChanges, 'base'>) {
+  private writeAnnotations(id: number | bigint, batch: Batch) {
+    validateBatch(batch)
+    const { highlights, bookmarks, comments } = batch
     if (highlights) {
       this.db.prepare('DELETE FROM highlights WHERE file_id = ?').run(id)
       const insert = this.db.prepare(`
@@ -281,7 +347,6 @@ export class Library {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const mark of highlights) {
-        validateHighlight(mark)
         insert.run(mark.id, id, mark.pageNum, mark.text, mark.color, mark.style, JSON.stringify(mark.rects), mark.timestamp)
       }
     }
@@ -292,9 +357,8 @@ export class Library {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const mark of bookmarks) {
-        const fraction = mark.fraction === undefined ? null : validateFraction(mark.fraction)
-        const { color, bold, italic } = validateStyle(mark)
-        insert.run(mark.id, id, mark.pageNum, mark.title, mark.note ?? null, mark.order, mark.timestamp, fraction,
+        const { color, bold, italic } = mark
+        insert.run(mark.id, id, mark.pageNum, mark.title, mark.note ?? null, mark.order, mark.timestamp, mark.fraction ?? null,
           color ?? null, bold === undefined ? null : Number(bold), italic === undefined ? null : Number(italic))
       }
     }
@@ -304,7 +368,6 @@ export class Library {
         INSERT INTO comments (id, file_id, page_num, x, y, text, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)
       `)
       for (const mark of comments) {
-        validateComment(mark)
         insert.run(mark.id, id, mark.pageNum, mark.x, mark.y, mark.text, mark.timestamp)
       }
     }
@@ -345,15 +408,13 @@ export class Library {
       note: string | null; fraction: number | null
       color: string | null; bold: number | null; italic: number | null
     }>
-    return rows.map(({ note, fraction, color, bold, italic, ...row }) => ({
+    return rows.map(({ note, fraction, color, bold, italic, ...row }) => validateBookmark({
       ...row,
-      ...validateStyle({
-        ...(color === null ? {} : { color }),
-        ...(bold === null ? {} : { bold: !!bold }),
-        ...(italic === null ? {} : { italic: !!italic }),
-      }),
+      ...(color === null ? {} : { color }),
+      ...(bold === null ? {} : { bold: !!bold }),
+      ...(italic === null ? {} : { italic: !!italic }),
       ...(note === null ? {} : { note }),
-      ...(fraction === null ? {} : { fraction: validateFraction(fraction) }),
+      ...(fraction === null ? {} : { fraction }),
     }))
   }
 
@@ -371,12 +432,27 @@ export class Library {
   }
 
   savePreferences(preferences: Record<string, unknown>) {
+    if (!preferences || Object.getPrototypeOf(preferences) !== Object.prototype ||
+        !Object.entries(preferences).every(([key, value]) => validPreference(key, value))) {
+      throw Error('Invalid reading preferences')
+    }
+    this.writePreferences(preferences)
+    return true
+  }
+
+  saveAppearance(value: Appearance) {
+    if (!isAppearance(value)) throw Error('Invalid appearance settings.')
+    const appearance = { theme: value.theme, darkPages: value.darkPages }
+    this.writePreferences({ appearance })
+    return appearance
+  }
+
+  private writePreferences(preferences: Record<string, unknown>) {
     this.transaction(() => {
       const upsert = this.db.prepare('INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)')
       for (const [key, value] of Object.entries(preferences)) {
         upsert.run(key, JSON.stringify(value))
       }
     })
-    return true
   }
 }

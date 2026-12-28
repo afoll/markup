@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FileText, FolderOpen, Keyboard, SunMoon } from 'lucide-react'
+import { FileText, FolderOpen, Info, Keyboard, SunMoon } from 'lucide-react'
 import { showError, useUIStore } from '../stores/uiStore'
 import { chooseDocument } from '../lib/documentActions'
 import { modifier } from '../hooks/useKeyboardShortcuts'
@@ -48,6 +48,10 @@ export default function Welcome() {
       <button onClick={() => useUIStore.setState({ pdfDialog: 'appearance' })}
         className="absolute bottom-5 left-6 flex items-center gap-2 text-xs text-gray-500 hover:text-action">
         <SunMoon size={16} /> Appearance…
+      </button>
+      <button onClick={() => useUIStore.setState({ pdfDialog: 'about' })}
+        className="absolute bottom-5 flex items-center gap-2 text-xs text-gray-500 hover:text-action">
+        <Info size={16} /> About Markup
       </button>
       <button onClick={() => useUIStore.setState({ shortcuts: true })}
         className="absolute bottom-5 right-6 flex items-center gap-2 text-xs text-gray-500 hover:text-action">

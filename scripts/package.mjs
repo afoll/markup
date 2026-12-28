@@ -26,7 +26,8 @@ if (process.platform === 'win32' && !process.env.ELECTRON_BUILDER_NSIS_DIR) {
 }
 const options = { publish: 'never' }
 if (verify) options.targets = builder.Platform.WINDOWS.createTarget(['nsis', 'zip'], builder.Arch.x64)
-await writeFile('dist/THIRD-PARTY-NOTICES.txt', await collectNotices())
+const notices = await collectNotices()
+await writeFile('dist/THIRD-PARTY-NOTICES.txt', notices)
 // An interrupted rebuild must not leave checksums for older packages.
 if (process.platform === 'win32') await rm(path.join('release', version, 'SHA256SUMS.txt'), { force: true })
 await builder.build(options)
@@ -59,9 +60,11 @@ async function verifyWindows() {
     execFileSync(archive, ['x', '-tzip', path.join(dir, zip), '-o' + portable], { windowsHide: true })
     const files = await inventory(app)
     assert.deepEqual(files, await inventory(portable), 'Installer and ZIP contain different files')
-    for (const name of ['LICENSE', 'THIRD-PARTY-NOTICES.txt']) {
+    for (const name of ['LICENSE', 'LICENSE.electron.txt', 'LICENSES.chromium.html', 'THIRD-PARTY-NOTICES.txt']) {
       assert.ok(files.includes(name), 'Missing ' + name + ' in the Windows release')
     }
+    assert.equal(await readFile(path.join(app, 'THIRD-PARTY-NOTICES.txt'), 'utf8'), notices)
+    assert.equal(await digest(path.join(app, 'LICENSE')), await digest('LICENSE'))
     for (const relative of files) {
       assert.equal(await digest(path.join(app, relative)), await digest(path.join(portable, relative)), relative)
     }

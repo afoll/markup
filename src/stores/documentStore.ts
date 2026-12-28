@@ -18,6 +18,7 @@ export async function readDocument(fileUrl: string, requestPassword: (retry: boo
     data: result.data,
     cMapUrl: new URL('cmaps/', resources).href,
     cMapPacked: true,
+    iccUrl: new URL('iccs/', resources).href,
     standardFontDataUrl: new URL('standard_fonts/', resources).href,
     wasmUrl: new URL('wasm/', resources).href,
     isEvalSupported: false,

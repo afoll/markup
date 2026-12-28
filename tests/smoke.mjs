@@ -47,6 +47,34 @@ async function launch(file) {
   await attach(await app.firstWindow())
 }
 
+async function checkWelcome() {
+  // A reload on the empty tab exposes the policy on the actual file response.
+  const response = await page.reload({ waitUntil: 'domcontentloaded' })
+  assert.equal(new URL(page.url()).protocol, 'file:')
+  const directives = (await response.headerValue('content-security-policy')).split(';').map(s => s.trim())
+  for (const directive of ["script-src 'self' 'wasm-unsafe-eval'", "object-src 'none'", "frame-src 'none'"]) {
+    assert.ok(directives.includes(directive), 'Missing CSP directive ' + directive)
+  }
+  await page.getByText(path.basename(sample)).waitFor()
+  await assert.rejects(page.evaluate(() => window.electronAPI.savePreferences({
+    appearance: { theme: 'light', darkPages: false },
+  })), /Invalid reading preferences/)
+  assert.equal((await page.evaluate(() => window.electronAPI.getPreferences())).appearance.theme, 'dark')
+  const { version } = JSON.parse(await readFile('package.json', 'utf8'))
+  await click('About Markup')
+  await page.getByRole('dialog', { name: 'About Markup' }).getByText('Version ' + version).waitFor()
+  await shot('about')
+  await click('Markup license (MIT)')
+  assert.match(await page.getByLabel('License text').innerText(), /Markup contributors/)
+  await page.getByRole('dialog', { name: 'Markup license' }).getByRole('button', { name: 'About Markup' }).click()
+  await click('Third-party licenses')
+  await page.getByLabel('Component', { exact: true }).selectOption({ label: 'OCR · leptonica' })
+  assert.match(await page.getByLabel('License text').innerText(), /Leptonica/)
+  await shot('licenses')
+  await click('Done')
+  console.log('File response policy, reading preferences and offline licenses OK')
+}
+
 async function attach(view) {
   page = view
   page.on('crash', () => errors.push('Reader tab crashed'))
@@ -687,6 +715,10 @@ try {
   await waitPage(1)
   await page.locator('.textLayer span').first().waitFor({state: 'attached'})
   await shot('reader')
+  await click('More options')
+  await click('About Markup')
+  await page.getByRole('dialog', { name: 'About Markup' }).waitFor()
+  await key('Escape')
   console.log('Opened sample with bundled worker')
   await key('Mod+Shift+s')
   await page.getByText('Add a text mark, comment or bookmark to this document first.').waitFor()
@@ -783,6 +815,7 @@ try {
 
   await launch()
   await page.getByText(path.basename(sample)).waitFor()
+  await checkWelcome()
   assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'dark')
   await shot('dark-welcome')
   await click('Appearance…')

@@ -146,7 +146,7 @@ export class ReaderWindow {
   readonly native = new BaseWindow({
     width: 1200, height: 800, minWidth: 500, minHeight: 450,
     title: 'Markup', backgroundColor: windowBackground(),
-    icon: path.join(app.getAppPath(), 'public', 'icon.png'),
+    icon: path.join(app.getAppPath(), app.isPackaged ? 'dist' : 'public', 'icon.png'),
   })
   private tabs: ReaderTab[] = []
   private active!: ReaderTab
@@ -191,16 +191,16 @@ export class ReaderWindow {
 
   private detach(tab: ReaderTab) {
     const index = this.tabs.indexOf(tab)
+    if (index < 0 || this.tabs.length < 2) return false
     this.native.contentView.removeChildView(tab.view)
     this.tabs.splice(index, 1)
     if (this.active === tab) this.select(this.tabs[Math.min(index, this.tabs.length - 1)].id)
     else this.publish()
+    return true
   }
 
   moveOut(tab: ReaderTab) {
-    if (this.tabs.length <= 1 || this.closing) return
-    this.detach(tab)
-    new ReaderWindow(tab)
+    if (!this.closing && this.detach(tab)) new ReaderWindow(tab)
   }
 
   select(id: number) {
@@ -242,10 +242,7 @@ export class ReaderWindow {
       if (existing) {
         const previous = this.active
         this.select(existing.id)
-        if (!previous.file) {
-          this.detach(previous)
-          previous.dispose()
-        }
+        if (!previous.file && this.detach(previous)) previous.dispose()
         continue
       }
       const tab = this.active.file ? this.add() : this.active
@@ -266,8 +263,7 @@ export class ReaderWindow {
     }
     if (this.closing || !this.tabs.includes(tab)) return
     if (this.tabs.length === 1) this.add()
-    this.detach(tab)
-    tab.dispose()
+    if (this.detach(tab)) tab.dispose()
   }
 
   prepareClose() {
