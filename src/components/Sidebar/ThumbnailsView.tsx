@@ -25,7 +25,7 @@ const Preview = memo(function Preview({ number, size }: { number: number, size: 
         const canvas = document.createElement('canvas')
         canvas.width = Math.ceil(viewport.width)
         canvas.height = Math.ceil(viewport.height)
-        canvas.className = 'shadow-md border border-black/5'
+        canvas.className = 'shadow-md border border-edge'
         canvas.style.width = viewport.width / 2 + 'px'
         task = page.render({ viewport, canvas })
         await task.promise
@@ -44,7 +44,7 @@ const Preview = memo(function Preview({ number, size }: { number: number, size: 
   return (
     <div className="relative grid place-items-center" style={{ height: size }}>
       <div ref={host} />
-      {bookmarked && <Bookmark size={18} className="absolute top-0 right-2 fill-blue-600 text-blue-600" aria-label="Bookmarked" />}
+      {bookmarked && <Bookmark size={18} className="absolute top-0 right-2 fill-current text-marker" aria-label="Bookmarked" />}
     </div>
   )
 })
@@ -79,7 +79,7 @@ export default function ThumbnailsView() {
       <div className="relative" style={{ height: row * numPages }}>
         {Array.from({ length: end - start }, (_, i) => start + i + 1).map(number => (
           <button key={number} aria-label={`Go to page ${number}`} aria-current={number === current ? 'page' : undefined}
-            className="absolute left-3 right-3 rounded-xl py-2 hover:bg-black/5 aria-[current]:bg-blue-100 aria-[current]:text-blue-800 text-xs text-gray-500 font-medium"
+            className="absolute left-3 right-3 rounded-xl py-2 hover:bg-hover aria-[current]:bg-active aria-[current]:text-action text-xs text-gray-500 font-medium"
             style={{ top: (number - 1) * row, height: row - 6 }}
             onClick={() => useViewStore.getState().setPage(number)}>
             <Preview number={number} size={size} />

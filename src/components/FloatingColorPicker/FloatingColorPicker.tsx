@@ -12,7 +12,7 @@ export function Swatches({ selectedColor, onColorSelect }: SwatchProps) {
   return (
     <div className="flex items-center p-1.5 gap-2.5" onMouseDown={e => e.preventDefault()}>
       {(Object.keys(colors) as HighlightColor[]).map(color => (
-        <button key={color} className="h-6 w-6 rounded-full grid place-items-center hover:scale-110 transition-transform ring-1 ring-inset ring-black/5"
+        <button key={color} className="h-6 w-6 rounded-full grid place-items-center hover:scale-110 transition-transform text-gray-800 ring-1 ring-inset ring-black/5"
           aria-pressed={selectedColor === color} title={`Highlight in ${color}`} aria-label={`Highlight in ${color}`}
           style={{ backgroundColor: colors[color] }} onClick={() => onColorSelect(color)}>
           {color === selectedColor && <Check size={14} strokeWidth={2.5} />}

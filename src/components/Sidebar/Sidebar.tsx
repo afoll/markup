@@ -23,14 +23,14 @@ export default function Sidebar({ side, maxWidth }: { side: Panel, maxWidth: num
   const resize = (value: number) => ui.setPanelWidth(side, Math.min(value, maxWidth))
   return (
     <aside aria-label={left ? 'Document navigation' : 'Annotations'}
-      className={`relative h-full shrink-0 flex flex-col bg-[#f8f9fa] border-black/10 ${left ? 'border-r' : 'border-l'} animate-fade-in`}
+      className={`relative h-full shrink-0 flex flex-col bg-panel border-edge ${left ? 'border-r' : 'border-l'} animate-fade-in`}
       style={{ width }} onPointerDown={() => {
         if (ui.activePanel !== side) useUIStore.setState({ activePanel: side })
       }}>
-      <div className="flex items-center m-3 mb-2 p-0.5 rounded-lg bg-black/[0.055]">
+      <div className="flex items-center m-3 mb-2 p-0.5 rounded-lg bg-hover">
         {tabs.map(([id, label, Icon]) => (
           <button key={id} onClick={() => ui.setSidebarTab(id)} aria-pressed={selected === id}
-            className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-md text-gray-600 hover:text-black aria-pressed:bg-white aria-pressed:shadow-sm aria-pressed:text-blue-700"
+            className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-md text-gray-600 hover:text-ink aria-pressed:bg-surface aria-pressed:shadow-sm aria-pressed:text-action"
             title={label} aria-label={label}>
             <Icon size={16} />
             <span className="text-xs">{label}</span>

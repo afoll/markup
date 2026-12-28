@@ -13,7 +13,7 @@ function Reader({ numPages }: { numPages: number }) {
   const scroll = useRef<ScrollState | null>(null)
   const pointer = useRef<Point | null>(null)
   const [top, setTop] = useState(0)
-  const [size, setSize] = useState({ width: 0, height: 0 })
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 })
   const dimensions = useDocumentStore(state => state.pageDimensions)
   const currentPage = useViewStore(state => state.currentPage)
   const mode = useViewStore(state => state.viewMode)
@@ -26,19 +26,13 @@ function Reader({ numPages }: { numPages: number }) {
 
   useLayoutEffect(() => {
     const element = containerRef.current!
-    const measure = () => {
-      const width = element.clientWidth
-      const height = element.clientHeight
-      setSize(old => width === old.width && height === old.height ? old : { width, height })
-    }
+    // One observer covers window, toolbar, panel and scrollbar changes.
+    // Do not enqueue a second measurement for the same window resize.
+    const measure = () => setSize({ width: element.clientWidth, height: element.clientHeight })
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
-    window.addEventListener('resize', measure)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', measure)
-    }
+    return () => observer.disconnect()
   }, [])
 
   useEffect(() => {
@@ -61,13 +55,16 @@ function Reader({ numPages }: { numPages: number }) {
   const first = mode === 'continuous' ? 1 : mode === 'single' ? currentPage : Math.ceil(currentPage / 2) * 2 - 1
   const count = mode === 'continuous' ? numPages : mode === 'single' ? 1 : Math.min(2, numPages - first + 1)
   const customZoom = zoomMode === 'custom' ? zoom : 100
+  // Restoring scroll and reporting fitted zoom can trigger another render
+  // before paint. Equal viewport dimensions must reuse the same layout,
+  // even when React replays an update during a native window drag.
   const layout = useMemo(() => pageLayout({
-    viewport: size, dimensions, mode, first, count, zoomMode, zoom: customZoom,
-  }), [size, dimensions, mode, first, count, zoomMode, customZoom])
+    viewport: { width, height }, dimensions, mode, first, count, zoomMode, zoom: customZoom,
+  }), [width, height, dimensions, mode, first, count, zoomMode, customZoom])
 
   useLayoutEffect(() => {
     const element = containerRef.current
-    if (!element || !size.width || !size.height) return
+    if (!element || !width || !height) return
     const previous = scroll.current
     if (previous?.layout === layout && previous.navigation === navigation) return
     const view = useViewStore.getState()
@@ -91,17 +88,17 @@ function Reader({ numPages }: { numPages: number }) {
       layout, navigation, position, top: scrollTop, left: scrollLeft, pending: jump && !measured,
     }
     if (position !== view.position) useViewStore.setState({ position })
-    setTop(scrollTop)
-  }, [layout, navigation, currentPage, dimensions, size, first])
+    if (top !== scrollTop) setTop(scrollTop)
+  }, [layout, navigation, currentPage, dimensions, width, height, first, top])
 
   // Fit modes report their real zoom so the next +/- step starts there.
   useLayoutEffect(() => {
-    if (zoomMode === 'custom' || !size.width || !size.height) return
+    if (zoomMode === 'custom' || !width || !height) return
     const page = layout.pages[currentPage - first]
     if (!page) return
     const effective = Math.round(page.scale * 100)
     if (effective !== zoom) useViewStore.setState({ zoom: effective })
-  }, [zoomMode, layout, first, currentPage, zoom, size])
+  }, [zoomMode, layout, first, currentPage, zoom, width, height])
 
   const track = (state: ScrollState, page: number) => {
     state.pending = false
@@ -138,7 +135,7 @@ function Reader({ numPages }: { numPages: number }) {
   return (
     <>
       <div
-        className="pdf-viewer h-full min-w-0 flex-1 overflow-auto bg-[#e9eaec] focus-visible:outline-offset-[-2px]"
+        className="pdf-viewer h-full min-w-0 flex-1 overflow-auto bg-workspace focus-visible:outline-offset-[-2px]"
         style={{ overflowAnchor: 'none' }}
         ref={containerRef}
         onScroll={onScroll}
@@ -148,7 +145,7 @@ function Reader({ numPages }: { numPages: number }) {
         data-highlighting={tool === 'highlight'}
       >
         <div className="relative" style={{ width: layout.width, height: layout.height }}>
-          {size.width > 0 && size.height > 0 && visiblePages(layout, top).map(({ pageNumber, scale, ...box }) => (
+          {width > 0 && height > 0 && visiblePages(layout, top).map(({ pageNumber, scale, ...box }) => (
             <div
               key={pageNumber}
               data-page={pageNumber}
@@ -172,7 +169,7 @@ function Reader({ numPages }: { numPages: number }) {
         <div className="absolute bottom-5 inset-x-0 z-30 flex justify-center pointer-events-none" role="status">
           <div className="flex items-center gap-3 px-4 py-2 bg-gray-800 text-white text-[13px] rounded-lg shadow-soft-lg">
             Click anywhere on a page to add a comment
-            <kbd className="bg-gray-700">Esc</kbd>
+            <kbd className="bg-white/15">Esc</kbd>
           </div>
         </div>
       )}

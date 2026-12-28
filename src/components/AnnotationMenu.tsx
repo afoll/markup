@@ -58,7 +58,7 @@ export default function AnnotationMenu() {
         </button>
       </>}
       {comment && <button className="menu-item" onClick={() => editComment(comment)}><Pencil />Edit comment</button>}
-      <button className="menu-item text-red-600" onClick={() => {
+      <button className="menu-item text-danger" onClick={() => {
         if (bookmark) removeBookmark(id)
         if (highlight) removeHighlight(id)
         if (comment) removeComment(id)

@@ -65,7 +65,7 @@ export default function Annotations({ type }: { type: 'bookmarks' | 'highlights'
             {Object.keys(colors).map(c => <option value={c} key={c}>{c}</option>)}
           </select>}
       </div>
-      <label className="flex items-center mx-3 px-2 gap-2 h-8 shrink-0 rounded-lg mb-2 border border-black/10 bg-white focus-within:ring-2 ring-blue-500">
+      <label className="flex items-center mx-3 px-2 gap-2 h-8 shrink-0 rounded-lg mb-2 border border-edge bg-surface focus-within:ring-2 ring-blue-500">
         <Search size={14} className="text-gray-500 shrink-0" />
         <input type="search" placeholder={`Search ${type}`} aria-label={`Search ${type}`}
           value={query} className="min-w-0 flex-1 bg-transparent text-[13px] !outline-none" onChange={e => setQuery(e.target.value)} />
@@ -95,11 +95,11 @@ export default function Annotations({ type }: { type: 'bookmarks' | 'highlights'
               onDragOver={e => { if (source) { e.preventDefault(); setOver(item.id) } }}
               onDragEnd={() => { setSource(''); setOver('') }}
               onDrop={e => { if (source) { e.preventDefault(); move(source, index) } }}
-              className={`group relative flex rounded-lg items-start hover:bg-white focus-within:bg-white border border-transparent ${over === item.id ? '!border-blue-400' : ''}`}>
+              className={`group relative flex rounded-lg items-start hover:bg-surface focus-within:bg-surface border border-transparent ${over === item.id ? '!border-blue-400' : ''}`}>
               <button className="flex-1 text-left min-w-0 py-3 px-2 text-[13px] break-words" onClick={() => jump(item)} title={label}>
                 <div className="flex gap-1.5 items-center text-xs text-gray-500 mb-1" title={date.toLocaleString()}>
-                  {bookmark ? <Bookmark size={12} className="fill-blue-600 text-blue-600" /> :
-                    comment ? <MessageSquareText size={13} className="text-amber-700" /> :
+                  {bookmark ? <Bookmark size={12} className="fill-current text-marker" /> :
+                    comment ? <MessageSquareText size={13} className="text-warning" /> :
                     <i className="h-2.5 w-2.5 rounded-full" style={{ background: colors[item.color] }} />}
                   Page {item.pageNum} · {date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
                 </div>

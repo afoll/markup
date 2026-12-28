@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0
+
+- Fix a white window that could appear while resizing a PDF, including a second view or a tab moved to its own window.
+- Choose **Light**, **Dark** or **System** in **Appearance**. All windows share the setting. In dark mode, you can keep PDF pages and thumbnails in their original colors.
+
 ## 1.5.0
 
 - Choose **Save annotated PDF** or press **Ctrl+Shift+S** to share a copy with standard PDF highlights, comments and bookmarks. The original stays unchanged.

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { Check, Monitor, Moon, Sun, X } from 'lucide-react'
+import type { Appearance } from '../../electron/api'
 import { useUIStore, type BookmarkDraft } from '../stores/uiStore'
 import { bookmarkTitleStyle, useBookmarkStore } from '../stores/bookmarkStore'
 import { useCommentStore } from '../stores/commentStore'
@@ -25,7 +26,7 @@ function Dialog({ title, close, children }: { title: string, close: () => void, 
       className="m-auto w-[390px] rounded-2xl p-6 text-sm shadow-xl backdrop:bg-black/20">
       <div className="flex items-center justify-between mb-4">
         <h2 className="font-semibold text-lg">{title}</h2>
-        <button className="tool" aria-label="Cancel" onClick={close}><X /></button>
+        <button className="tool" aria-label="Close dialog" onClick={close}><X /></button>
       </div>
       {children}
     </dialog>
@@ -46,6 +47,52 @@ const shortcuts: [string, string, boolean?][] = [
   ['Export notes', 'E'], ['Undo', 'Z'], ['Redo', 'Shift + Z'],
   ['Previous / next page', '← / →', true], ['First / last page', 'Home / End', true],
 ]
+
+const themes = [
+  ['light', 'Light', Sun], ['dark', 'Dark', Moon], ['system', 'System', Monitor],
+] as const
+
+function AppearanceDialog() {
+  const appearance = useUIStore(s => s.appearance)
+  const [failed, setFailed] = useState(false)
+  const close = () => useUIStore.setState({ pdfDialog: false })
+  const change = async (patch: Partial<Appearance>) => {
+    setFailed(false)
+    try {
+      await window.electronAPI!.setAppearance({ ...appearance, ...patch })
+    } catch {
+      setFailed(true)
+    }
+  }
+  return (
+    <Dialog title="Appearance" close={close}>
+      <fieldset className="grid grid-cols-3 gap-2">
+        <legend className="sr-only">Theme for all windows</legend>
+        {themes.map(([id, label, Icon]) => (
+          <label key={id} className="theme-option">
+            <input type="radio" className="sr-only" name="theme" value={id} checked={id === appearance.theme}
+              onChange={() => void change({ theme: id })} />
+            <Icon size={21} strokeWidth={1.75} />
+            {label}
+            {id === appearance.theme && <Check className="absolute top-2 right-2" size={14} />}
+          </label>
+        ))}
+      </fieldset>
+      <p className="mt-3 text-xs text-gray-500">Applies to all windows. System follows your device’s theme.</p>
+      <hr className="my-5" />
+      <label className="flex gap-2 items-center font-medium">
+        <input type="checkbox" checked={appearance.darkPages}
+          onChange={event => void change({ darkPages: event.target.checked })} />
+        Darken PDF pages in dark mode
+      </label>
+      <p className="mt-1.5 ml-5 text-xs leading-relaxed text-gray-500">
+        Turn off to see original colors in photos and charts. Saved PDFs always keep their original colors.
+      </p>
+      {failed && <p role="alert" className="mt-3 text-danger">Could not save your appearance settings.</p>}
+      <div className="flex justify-end mt-5"><button className="primary" onClick={close}>Done</button></div>
+    </Dialog>
+  )
+}
 
 function AnnotatedPdfDialog() {
   const highlights = useHighlightStore(s => s.highlights)
@@ -175,7 +222,7 @@ function RecognitionDialog() {
         </div> : <p className="text-sm text-gray-500">For password-protected files, recognized text is available only until you close the document.</p>}
         <p className="text-xs text-gray-500">Recognition can make mistakes. Check quotes against the original page.</p>
         <div className="flex items-center justify-end gap-3">
-          {recognized.size > 0 && <button type="button" className="mr-auto text-red-600 text-xs" onClick={() => {
+          {recognized.size > 0 && <button type="button" className="mr-auto text-danger text-xs" onClick={() => {
             if (confirm('Clear recognized text for this PDF? Your annotations will be kept.')) void clearRecognition()
           }}>Clear recognized text</button>}
           <button className="primary">Recognize</button>
@@ -239,11 +286,12 @@ export default function Dialogs() {
         <label>Document password
           <input type="password" className="field mt-2" autoFocus required name="password" autoComplete="off" />
         </label>
-        {password.retry && <p role="alert" className="text-red-600 mt-2">Incorrect password. Try again.</p>}
+        {password.retry && <p role="alert" className="text-danger mt-2">Incorrect password. Try again.</p>}
         <button className="primary mt-5 w-full">Unlock</button>
       </form>
     </Dialog>
   )
+  if (pdfDialog === 'appearance') return <AppearanceDialog />
   if (pdfDialog === 'searchable') return <SearchablePdfDialog />
   if (pdfDialog === 'annotated') return <AnnotatedPdfDialog />
   if (pdfDialog === 'recognize') return <RecognitionDialog />

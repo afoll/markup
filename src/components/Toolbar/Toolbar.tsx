@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import {
-  Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File,
+  Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, SunMoon,
   FolderOpen, GalleryVertical, Highlighter, Keyboard, MessageSquarePlus, Minus, PanelLeft, PanelRight, PanelTop,
   Plus, Search, X, FileDown, FilePenLine, ScanText, Undo2, Redo2, FileSearch, SquareArrowOutUpRight, AppWindow, Columns2,
 } from 'lucide-react'
@@ -133,7 +133,7 @@ export default function Toolbar() {
   if (!toolbarVisible && !peek) return (
     <>
       <div className="absolute top-0 inset-x-0 h-2 z-30" onMouseEnter={() => setPeek(true)} />
-      <button className="tool absolute right-5 top-3 z-30 bg-white shadow-soft opacity-60 hover:opacity-100"
+      <button className="tool absolute right-5 top-3 z-30 bg-surface shadow-soft opacity-60 hover:opacity-100"
         aria-label="Show toolbar" title={`Show toolbar (${modifier}+Shift+T)`}
         onClick={() => useUIStore.setState({ toolbarVisible: true })}><PanelTop /></button>
     </>
@@ -141,7 +141,7 @@ export default function Toolbar() {
 
   return (
     <header onMouseLeave={() => { if (!menu) setPeek(false) }}
-      className={`${toolbarVisible ? 'relative' : 'absolute inset-x-0 top-0 animate-fade-in'} reader-toolbar z-[45] bg-white h-[54px] flex shrink-0 items-center px-1 md:px-3 md:gap-1 border-b border-black/10 shadow-toolbar`}>
+      className={`${toolbarVisible ? 'relative' : 'absolute inset-x-0 top-0 animate-fade-in'} reader-toolbar z-[45] bg-surface h-[54px] flex shrink-0 items-center px-1 md:px-3 md:gap-1 border-b border-edge shadow-toolbar`}>
       <Tool label="Toggle navigation" aria-expanded={panels.navigation} shortcut={'\\'} onClick={() => togglePanel('navigation')}><PanelLeft /></Tool>
       <Tool label="Open PDF" shortcut="O" onClick={chooseDocument}><FolderOpen /></Tool>
       <div className="flex-1 min-w-0">
@@ -188,7 +188,7 @@ export default function Toolbar() {
       <Tool label="Add a comment" shortcut="M" aria-pressed={tool === 'comment'}
         onMouseDown={e => e.preventDefault()} onClick={() => startComment()}><MessageSquarePlus /></Tool>
       <Tool label="Add bookmark" shortcut="B" onClick={newBookmark} onMouseDown={e => e.preventDefault()}>
-        <Bookmark className={marked ? 'fill-blue-600 text-blue-600' : ''} />
+        <Bookmark className={marked ? 'fill-current text-marker' : ''} />
       </Tool>
       <Tool label="Find in document" shortcut="F" aria-pressed={isActive} onClick={openSearch}><Search /></Tool>
       <Tool label="Toggle annotations" aria-expanded={panels.annotations} shortcut={'Shift+\\'} onClick={() => togglePanel('annotations')}><PanelRight /></Tool>
@@ -209,6 +209,7 @@ export default function Toolbar() {
           <button className="menu-item" disabled={!canUndo} onClick={() => changeHistory(false)}><Undo2 />Undo<kbd className="ml-auto">{modifier}+Z</kbd></button>
           <button className="menu-item" disabled={!canRedo} onClick={() => changeHistory(true)}><Redo2 />Redo<kbd className="ml-auto">{modifier}+Shift+Z</kbd></button>
           <hr />
+          <button className="menu-item" onClick={() => useUIStore.setState({ pdfDialog: 'appearance' })}><SunMoon />Appearance…</button>
           <button className="menu-item" onClick={() => {
             setPeek(false)
             useUIStore.setState({ toolbarVisible: !toolbarVisible })

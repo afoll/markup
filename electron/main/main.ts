@@ -4,12 +4,20 @@ import { mkdirSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import path from 'node:path'
 import { Library } from '../db/database'
-import type { AnnotationChanges, Annotations, ReadingPosition } from '../api'
+import type { AnnotationChanges, Annotations, Appearance, ReadingPosition } from '../api'
 import { MAX_PDF_BYTES, writeMarkdown, writePdfCopy } from './exportFile'
-import { activate, configureWindows, fromApp, ReaderWindow, siblings, type ReaderTab } from './windows'
+import { activate, applyAppearance, configureWindows, fromApp, ReaderWindow, siblings, type ReaderTab } from './windows'
 import { openLibrary, saveAnnotations } from './annotations'
 
 let library: Library | undefined
+let appearance: Appearance = { theme: 'light', darkPages: true }
+
+function isAppearance(value: unknown): value is Appearance {
+  return !!value && typeof value === 'object' && 'theme' in value && 'darkPages' in value &&
+    (value.theme === 'light' || value.theme === 'dark' || value.theme === 'system') &&
+    typeof value.darkPages === 'boolean'
+}
+
 // A contributor checkout should never open a reader's installed library by
 // default. Smoke tests pass their own temporary profile on the command line.
 if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
@@ -149,6 +157,13 @@ function registerHandlers() {
     return result
   })
   handle('get-preferences', () => db().getPreferences())
+  handle('set-appearance', (_tab, value: Appearance) => {
+    if (!isAppearance(value)) throw new Error('Invalid appearance settings.')
+    const next = { theme: value.theme, darkPages: value.darkPages }
+    db().savePreferences({ appearance: next })
+    appearance = next
+    applyAppearance(appearance)
+  })
   handle('save-preferences', (_tab, preferences: Record<string, unknown>) => db().savePreferences(preferences))
   handle('get-recent-files', () => db().getRecentFiles().filter(file => isPdf(file.path)))
   handle('clear-recent-files', () => db().clearRecentFiles())
@@ -158,6 +173,7 @@ function registerHandlers() {
   })
 
   ipcMain.on('tabs-listening', event => fromApp(event)?.owner.publish())
+  ipcMain.on('appearance-listening', event => fromApp(event)?.contents.send('appearance-changed', appearance))
   ipcMain.on('open-listening', (event, listening) => {
     const tab = fromApp(event)
     if (!tab) return
@@ -198,12 +214,15 @@ if (!app.requestSingleInstanceLock({ files: initialFiles })) {
   app.whenReady().then(() => {
     try {
       library = new Library(path.join(app.getPath('userData'), 'markup.db'))
+      const saved = library.getPreferences().appearance
+      if (isAppearance(saved)) appearance = saved
     } catch (error) {
       dialog.showErrorBox('Markup could not open the local library', errorMessage(error))
     }
     Menu.setApplicationMenu(process.platform === 'darwin'
       ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
       : null)
+    applyAppearance(appearance)
     registerHandlers()
     configureWindows()
     ready = true

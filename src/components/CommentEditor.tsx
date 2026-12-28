@@ -49,7 +49,7 @@ export default function CommentEditor({ editor }: { editor: CommentDraft }) {
 
   return (
     <dialog ref={dialog} onCancel={close} aria-label={title}
-      className="fixed inset-auto m-0 w-80 rounded-xl border border-black/10 bg-white text-sm shadow-xl backdrop:bg-black/5">
+      className="fixed inset-auto m-0 w-80 rounded-xl border border-edge bg-surface text-sm shadow-xl backdrop:bg-black/5">
       <form className="p-3" onSubmit={e => {
         e.preventDefault()
         if (!text.trim()) return
@@ -57,7 +57,7 @@ export default function CommentEditor({ editor }: { editor: CommentDraft }) {
         close()
       }}>
         <div className="flex items-center gap-2 mb-2">
-          <MessageSquareText size={17} className="text-amber-700" />
+          <MessageSquareText size={17} className="text-warning" />
           <h2 className="font-semibold">{title}</h2>
           <span className="text-xs text-gray-500">Page {editor.pageNum}</span>
           <button className="tool ml-auto" type="button" aria-label="Close comment" title="Cancel (Esc)" onClick={close}><X /></button>
@@ -71,9 +71,9 @@ export default function CommentEditor({ editor }: { editor: CommentDraft }) {
             }
           }} />
         <div className="flex items-center gap-3 mt-3">
-          {editor.id && <button type="button" className="tool text-red-600" aria-label="Delete comment" title="Delete comment"
+          {editor.id && <button type="button" className="tool text-danger" aria-label="Delete comment" title="Delete comment"
             onClick={() => { useCommentStore.getState().removeComment(editor.id!); close() }}><Trash2 /></button>}
-          <button className="ml-auto text-gray-600 hover:text-black" type="button" onClick={close}>Cancel</button>
+          <button className="ml-auto text-gray-600 hover:text-ink" type="button" onClick={close}>Cancel</button>
           <button className="primary" disabled={!text.trim()} title={`Save (${modifier}+Enter)`}>
             {editor.id ? 'Save changes' : 'Save comment'}
           </button>

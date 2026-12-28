@@ -70,11 +70,18 @@ export interface ReadingPosition {
   fraction: number
 }
 
+export interface Appearance {
+  theme: 'light' | 'dark' | 'system'
+  darkPages: boolean
+}
+
 export interface ElectronAPI {
   openFileDialog(): Promise<void>
   openDroppedFiles(files: File[]): Promise<void>
   openRecent(path: string): Promise<void>
   onTabsChanged(callback: (tabs: WindowTabs) => void): () => void
+  onAppearanceChanged(callback: (appearance: Appearance) => void): () => void
+  setAppearance(appearance: Appearance): Promise<void>
   newTab(): Promise<void>
   selectTab(id: number): Promise<void>
   closeTab(id: number): Promise<void>

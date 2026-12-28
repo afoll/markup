@@ -3,7 +3,13 @@ import type { CSSProperties } from 'react'
 import type { Bookmark, BookmarkStore, BookmarkStyle } from '../types'
 
 export function bookmarkTitleStyle({ color, bold, italic }: BookmarkStyle): CSSProperties {
-  return { color, fontWeight: bold ? 700 : 500, fontStyle: italic ? 'italic' : 'normal' }
+  // Keep the chosen color for editing and export. Lift dark title colors
+  // against dark panels without washing out already bright custom colors.
+  return {
+    color: color && `light-dark(${color}, oklch(from ${color} max(l, 0.78) c h))`,
+    fontWeight: bold ? 700 : 500,
+    fontStyle: italic ? 'italic' : 'normal',
+  }
 }
 
 function indexBookmarks(data: Bookmark[]) {

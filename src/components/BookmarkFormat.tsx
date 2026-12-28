@@ -24,7 +24,7 @@ export default function BookmarkFormat({ value, change, custom }: Props) {
         <button key={name} type="button" aria-label={`${name} title color`} title={`${name} title color`}
           className="w-6 h-7 grid place-items-center rounded-md hover:bg-gray-100"
           aria-pressed={value.color === color} onClick={() => change({ color })}>
-          <span className="h-5 w-5 grid place-items-center rounded-full text-white" style={{ backgroundColor: color ?? '#20252d' }}>
+          <span className="h-5 w-5 grid place-items-center rounded-full text-white ring-1 ring-gray-200" style={{ backgroundColor: color ?? '#20252d' }}>
             {value.color === color && <Check size={13} strokeWidth={3} />}
           </span>
         </button>

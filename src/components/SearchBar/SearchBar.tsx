@@ -4,7 +4,7 @@ import { useSearchStore } from '../../stores/searchStore'
 import { useViewStore } from '../../stores/viewStore'
 import { modifier } from '../../hooks/useKeyboardShortcuts'
 
-const button = 'grid h-7 w-7 shrink-0 place-items-center rounded-md text-gray-600 hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-35 aria-pressed:bg-blue-50 aria-pressed:text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-500'
+const button = 'grid h-7 w-7 shrink-0 place-items-center rounded-md text-gray-600 hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-35 aria-pressed:bg-active aria-pressed:text-action focus-visible:ring-2 focus-visible:ring-blue-500'
 
 function SearchBar({ onRecognize, taskLabel }: { onRecognize: () => void, taskLabel?: string }) {
   const {
@@ -38,7 +38,7 @@ function SearchBar({ onRecognize, taskLabel }: { onRecognize: () => void, taskLa
     <div
       role="search"
       aria-label="Find in document"
-      className="absolute top-2 right-2 z-40 flex w-[478px] max-w-[calc(100%-1rem)] animate-fade-in flex-wrap items-center gap-1 rounded-xl border border-black/10 bg-white p-2 shadow-soft-lg"
+      className="absolute top-2 right-2 z-40 flex w-[478px] max-w-[calc(100%-1rem)] animate-fade-in flex-wrap items-center gap-1 rounded-xl border border-edge bg-surface p-2 shadow-soft-lg"
       onKeyDown={event => {
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
           event.preventDefault()
@@ -79,7 +79,7 @@ function SearchBar({ onRecognize, taskLabel }: { onRecognize: () => void, taskLa
         />
         <span role="status" className="shrink-0 text-xs tabular-nums">{count}</span>
         {skippedPages > 0 && (
-          <span role="alert" title={warning} className="text-amber-700">
+          <span role="alert" title={warning} className="text-warning">
             <span className="sr-only">{warning}</span>
             <AlertTriangle size={14} />
           </span>
@@ -106,7 +106,7 @@ function SearchBar({ onRecognize, taskLabel }: { onRecognize: () => void, taskLa
       </button>
       {!!query.trim() && !isSearching && !hasText && !skippedPages && (
         <button
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-blue-700 enabled:hover:bg-blue-50 disabled:text-gray-500"
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-action enabled:hover:bg-active disabled:text-gray-500"
           onClick={onRecognize}
           disabled={!!taskLabel}
         >

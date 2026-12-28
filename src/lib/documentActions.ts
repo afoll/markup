@@ -90,6 +90,7 @@ export async function startReader() {
     return
   }
   startTabs()
+  api.onAppearanceChanged(appearance => useUIStore.setState({ appearance }))
   await restorePreferences().catch(showError)
   watchHistory()
   watchChanges()

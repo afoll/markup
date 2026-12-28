@@ -1,7 +1,7 @@
-import { app, BaseWindow, screen, session, WebContentsView } from 'electron'
+import { app, BaseWindow, nativeTheme, screen, session, WebContentsView } from 'electron'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { ReadingPosition, WindowTabs } from '../api'
+import type { Appearance, ReadingPosition, WindowTabs } from '../api'
 
 const devServer = !app.isPackaged && process.env.VITE_DEV_SERVER_URL
 const entry = devServer ? new URL(devServer) : pathToFileURL(path.join(app.getAppPath(), 'dist', 'index.html'))
@@ -14,6 +14,17 @@ const windows = new Set<ReaderWindow>()
 const readers = new Map<Electron.WebContents, ReaderTab>()
 let quitting = false
 let nextOpen = 0
+
+function windowBackground() {
+  return nativeTheme.shouldUseDarkColors ? '#191c22' : '#f7f8fa'
+}
+
+// The native theme updates the title bar, dialogs and Chromium's color
+// scheme together. Hidden tabs and detached views share the same choice.
+export function applyAppearance(appearance: Appearance) {
+  nativeTheme.themeSource = appearance.theme
+  for (const tab of readers.values()) tab.contents.send('appearance-changed', appearance)
+}
 
 interface Duplicate {
   position: ReadingPosition
@@ -47,6 +58,7 @@ export class ReaderTab {
 
   constructor(owner: ReaderWindow) {
     this.owner = owner
+    this.view.setBackgroundColor(windowBackground())
     readers.set(this.contents, this)
     this.contents.on('will-navigate', e => e.preventDefault())
     this.contents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -133,7 +145,7 @@ function fileKey(file: string) {
 export class ReaderWindow {
   readonly native = new BaseWindow({
     width: 1200, height: 800, minWidth: 500, minHeight: 450,
-    title: 'Markup', backgroundColor: '#f9f9fa',
+    title: 'Markup', backgroundColor: windowBackground(),
     icon: path.join(app.getAppPath(), 'public', 'icon.png'),
   })
   private tabs: ReaderTab[] = []
@@ -282,6 +294,11 @@ export function activate(files: string[]) {
 }
 
 export function configureWindows() {
+  nativeTheme.on('updated', () => {
+    const background = windowBackground()
+    for (const win of windows) win.native.setBackgroundColor(background)
+    for (const tab of readers.values()) tab.view.setBackgroundColor(background)
+  })
   // This policy applies to every reader tab in the shared local session.
   const csp = [
     "default-src 'self'",

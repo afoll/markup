@@ -24,6 +24,12 @@ const api: ElectronAPI = {
     ipcRenderer.send('tabs-listening')
     return unsubscribe
   },
+  onAppearanceChanged(callback) {
+    const unsubscribe = listen('appearance-changed', callback)
+    ipcRenderer.send('appearance-listening')
+    return unsubscribe
+  },
+  setAppearance: appearance => ipcRenderer.invoke('set-appearance', appearance),
   readPdfFile: path => ipcRenderer.invoke('read-pdf-file', path),
   exportMarkdown: (path, content) => ipcRenderer.invoke('export-markdown', path, content),
   savePdfCopy: (path, data, kind) => ipcRenderer.invoke('save-pdf-copy', path, data, kind),

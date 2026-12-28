@@ -11,6 +11,8 @@
 
 ## Reader state
 
+- The main process stores appearance in the SQLite preferences, sets Electron’s `nativeTheme.themeSource` and sends the choice to all reader views. CSS follows the active color scheme. An optional display filter applies only to visible PDF and thumbnail canvases. Keep it separate from OCR, export and annotation colors.
+- The PDF viewport uses a single `ResizeObserver`. Memoize the layout by numeric width and height so replaying the same measurement cannot trigger another scroll restoration during a window resize.
 - `src/lib/documentActions.ts` opens the PDF assigned to a tab. A failed open leaves other tabs intact. A second view starts at the requested page and fraction. Only the first open view writes the saved reading position for its fingerprint.
 - `src/lib/persistence.ts` serializes annotation snapshots. Only the matching snapshot may clear the dirty flag. Reading position and preference changes are debounced and flushed before closing. Failed annotation writes require retry or explicit discard.
 - The main process sends each committed SQLite revision to other views of the same PDF. When a writer has an older revision, `electron/main/annotations.ts` merges only the changes relative to that view's last snapshot. Incoming changes wait for local edits and pending writes to finish and invalidate stale undo history.

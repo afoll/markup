@@ -6,6 +6,12 @@
 
 Choose **Open PDF**, drop one or more PDFs into the window, or pass PDF paths on the command line. Each document opens in a tab. Reopening a file in the same window selects its existing tab. The reader remembers where you stopped within a page and shows up to eight recent files. **Clear list** hides the history. It leaves paths, fingerprints, annotations and reading positions in the local library.
 
+## Appearance
+
+Choose **Appearance…** at the bottom left of the start screen or **⋯ → Appearance…** while reading. Markup starts in **Light**. Choose **Dark** for a darker workspace or **System** to follow your device’s theme. Changes apply to all tabs and windows and carry over the next time you open Markup.
+
+In dark mode, Markup darkens PDF pages and thumbnails for reading. This can change how photos and charts look. Clear **Darken PDF pages in dark mode** to see their original colors while keeping the controls dark. These settings affect only the display. Your files, exported PDFs and saved annotation colors stay unchanged.
+
 ## Tabs and windows
 
 - Select a tab or press **Ctrl+Tab** to switch documents. Each tab keeps its own page, zoom, layout, sidebar and search. The **+** button opens a blank tab.

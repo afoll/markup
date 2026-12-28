@@ -3,25 +3,29 @@
 @tailwind utilities;
 
 @layer base {
+  :root { color-scheme: light dark; }
   body {
-    @apply overflow-hidden font-sans text-[#20252d] antialiased;
+    @apply overflow-hidden font-sans text-ink bg-home antialiased;
   }
+  dialog { @apply bg-surface text-ink; }
+  input, textarea { @apply accent-blue-600; }
+  input::placeholder, textarea::placeholder { @apply text-gray-500; }
   :focus-visible {
-    outline: 2px solid #2877ed;
+    outline: 2px solid light-dark(#2877ed, #89bfff);
     outline-offset: -2px;
   }
   button:disabled { @apply opacity-30 cursor-default; }
-  hr { @apply my-1.5 border-black/10; }
+  hr { @apply my-1.5 border-edge; }
   kbd { @apply text-xs rounded bg-gray-100 px-2 py-1 font-sans; }
   input, textarea { user-select: text; }
   ::-webkit-scrollbar { width: 11px; height: 11px; }
   ::-webkit-scrollbar-thumb {
     border: 2px solid transparent;
     border-radius: 12px;
-    background: #2833453b;
+    background: light-dark(#2833453b, #e0eaff4d);
     background-clip: padding-box;
   }
-  ::-webkit-scrollbar-thumb:hover { background-color: #28334566; }
+  ::-webkit-scrollbar-thumb:hover { background-color: light-dark(#28334566, #e0eaff80); }
   ::-webkit-scrollbar-corner { background: transparent; }
 }
 
@@ -30,14 +34,19 @@
   .tab-strip::-webkit-scrollbar-thumb { border-width: 1px; }
   .tool {
     @apply relative inline-flex shrink-0 items-center justify-center w-8 h-8 rounded-lg text-gray-700;
-    @apply transition-colors enabled:hover:bg-black/[0.055] aria-pressed:bg-blue-50 aria-pressed:text-blue-700;
-    @apply aria-expanded:bg-blue-50 aria-expanded:text-blue-700;
+    @apply transition-colors enabled:hover:bg-hover aria-pressed:bg-active aria-pressed:text-action;
+    @apply aria-expanded:bg-active aria-expanded:text-action;
   }
   .tool svg { @apply w-[18px] h-[18px]; stroke-width: 1.75; }
   @media (width < 640px) {
     .reader-toolbar .tool { width: 26px; }
   }
-  .divider { @apply w-px h-5 bg-black/10 mx-2; }
+  .divider { @apply w-px h-5 bg-edge mx-2; }
+  .theme-option {
+    @apply relative flex flex-col items-center gap-2 py-3 rounded-xl cursor-pointer border border-edge font-medium text-gray-600 hover:bg-hover;
+    @apply has-[:checked]:text-action has-[:checked]:bg-active has-[:checked]:border-marker;
+  }
+  .theme-option:has(:focus-visible) { @apply ring-2 ring-blue-500; }
   .primary {
     @apply rounded-lg bg-blue-600 hover:bg-blue-700 transition-colors text-white text-sm font-medium px-4 py-2;
   }
@@ -45,10 +54,10 @@
     @apply block w-full rounded-lg bg-gray-50 px-3 py-2 border border-gray-200 text-sm;
   }
   .popover {
-    @apply absolute p-1.5 text-[13px] rounded-xl border border-black/10 bg-white shadow-soft-lg animate-fade-in;
+    @apply absolute p-1.5 text-[13px] rounded-xl border border-edge bg-surface shadow-soft-lg animate-fade-in;
   }
   .menu-item {
-    @apply flex items-center gap-2.5 px-2.5 py-2 w-full rounded-md hover:bg-gray-100 aria-pressed:text-blue-700 aria-pressed:bg-blue-50;
+    @apply flex items-center gap-2.5 px-2.5 py-2 w-full rounded-md hover:bg-gray-100 aria-pressed:text-action aria-pressed:bg-active;
   }
   .menu-item svg { @apply w-4 h-4; }
   .comment-pin {
@@ -56,6 +65,20 @@
   }
   .comment-pin[data-editing-comment], .comment-pin[data-selected], .comment-pin:focus-visible {
     @apply bg-amber-300 ring-2 ring-amber-600 ring-offset-1 z-[11];
+  }
+}
+
+/* Apply the reading filter to the displayed bitmap only. Keep annotation
+   colors, selections, OCR input and exported documents independent of it. */
+@media (prefers-color-scheme: dark) {
+  [data-dark-pages="true"] {
+    .pdf-page-container { background-color: #191919; }
+    .pdf-page-container canvas, aside canvas { filter: invert(90%) hue-rotate(180deg); }
+    .textLayer, .highlight-overlay { mix-blend-mode: screen; }
+    .highlight-rect { fill-opacity: 0.34; }
+    .textLayer ::selection { background-color: #368cfa75; }
+    .textLayer ::highlight(find-results) { background-color: #ffe45c52; }
+    .textLayer ::highlight(find-active) { background-color: #ff942c90; }
   }
 }
 

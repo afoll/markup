@@ -39,7 +39,7 @@ export default function TabBar() {
   }, [activeId, tabs.length])
 
   return (
-    <div className="flex items-center h-[42px] shrink-0 px-2 gap-1 bg-[#edf0f4] border-b border-black/5">
+    <div className="flex items-center h-[42px] shrink-0 px-2 gap-1 bg-strip border-b border-edge">
       <div ref={strip} role="tablist" aria-label="Documents"
         className="tab-strip flex gap-1 min-w-0 overflow-x-auto overscroll-contain"
         onWheel={e => {
@@ -50,18 +50,18 @@ export default function TabBar() {
           return (
             <div key={id} role="presentation"
               className={`flex items-center w-56 min-w-36 h-8 rounded-lg pl-0.5 pr-1 ${active
-                ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:bg-white/60'}`}
+                ? 'bg-surface text-gray-900 shadow-sm' : 'text-gray-600 hover:bg-hover'}`}
               onAuxClick={e => { if (e.button === 1) void closeTab(id) }}>
               <button role="tab" title={path || title} aria-selected={active}
                 aria-controls={active ? 'reader-panel' : undefined} tabIndex={active ? 0 : -1}
                 className="flex items-center flex-1 min-w-0 h-full px-2 gap-2 text-[13px] rounded-md aria-selected:font-medium"
                 onMouseDown={e => e.preventDefault()} onKeyDown={e => navigateTabs(e, id)} onClick={() => selectTab(id)}>
-                {path ? <FileText size={15} className={`shrink-0 ${active ? 'text-blue-600' : ''}`} />
+                {path ? <FileText size={15} className={`shrink-0 ${active ? 'text-marker' : ''}`} />
                   : <File size={15} className="shrink-0" />}
                 <span className="truncate">{title}</span>
               </button>
               <button aria-label={`Close ${title}`} title={active ? `Close tab (${modifier}+W)` : 'Close tab'}
-                className="grid shrink-0 place-items-center rounded-md text-gray-600 w-6 h-6 hover:bg-black/10"
+                className="grid shrink-0 place-items-center rounded-md text-gray-600 w-6 h-6 hover:bg-edge"
                 tabIndex={-1} onClick={() => closeTab(id)}><X size={14} /></button>
             </div>
           )

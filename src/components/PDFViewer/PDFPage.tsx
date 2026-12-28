@@ -166,7 +166,7 @@ function PDFPage({ pageNumber, scale }: PDFPageProps) {
         <SearchHighlight pageNumber={pageNumber} scale={scale} textLayer={textLayerRef.current} />
       )}
       {(loadFailed || failed) && (
-        <div className="absolute inset-0 grid place-items-center bg-white text-sm text-gray-500" role="alert">
+        <div className="absolute inset-0 grid place-items-center bg-surface text-sm text-gray-500" role="alert">
           Couldn’t display page {pageNumber}
         </div>
       )}

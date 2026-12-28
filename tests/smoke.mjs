@@ -51,6 +51,9 @@ async function attach(view) {
   page = view
   page.on('crash', () => errors.push('Reader tab crashed'))
   page.setDefaultTimeout(8000)
+  // Let Electron drive prefers-color-scheme, including changes during a test.
+  // Playwright otherwise forces every window to light.
+  await page.emulateMedia({ colorScheme: null })
   page.on('pageerror', err => { console.error(err); errors.push(err.message) })
   page.on('console', m => { if (['warning', 'error'].includes(m.type())) console.log(m.type(), m.text().slice(0, 300)) })
   await page.waitForLoadState('domcontentloaded')
@@ -407,6 +410,71 @@ async function checkAnnotatedExport() {
   console.log('Annotated copies preserve styled bookmarks, honor sharing choices and leave the original intact')
 }
 
+async function theme(name) {
+  await page.getByRole('dialog', { name: 'Appearance' }).getByText(name, { exact: true }).click()
+  await page.waitForFunction(value => document.querySelector('input[name=theme]:checked')?.value === value, name.toLowerCase())
+  assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), name.toLowerCase())
+}
+
+async function waitForPageColors(view, dark) {
+  await view.waitForFunction(dark => {
+    const canvas = document.querySelector('.pdf-viewer canvas')
+    return canvas && getComputedStyle(canvas).filter.includes('invert') === dark
+  }, dark)
+}
+
+async function checkAppearance() {
+  const canvas = page.locator('[data-page="1"] canvas')
+  const pixels = await canvas.evaluate(el => el.toDataURL())
+  await click('More options')
+  await click('Appearance…')
+  await theme('Dark')
+  await waitForPageColors(page, true)
+  await shot('appearance')
+  const toggle = page.getByRole('checkbox', { name: 'Darken PDF pages in dark mode' })
+  await toggle.click()
+  await waitForPageColors(page, false)
+  assert.equal(await page.locator('header').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(39, 44, 53)')
+  await toggle.click()
+  await waitForPageColors(page, true)
+  await click('Done')
+  await shot('dark-reader')
+  assert.equal(await canvas.evaluate((el, original) => el.toDataURL() === original, pixels), true)
+  assert.equal(await page.locator('.highlight-rect').first().evaluate(el => getComputedStyle(el.parentElement.parentElement).mixBlendMode), 'screen')
+  console.log('Dark appearance and original page colors use the same PDF pixels')
+}
+
+async function resizeSecondWindow(primaryId, expectedPage) {
+  // A single resize misses overlapping updates from native sizing, fitting
+  // the document and restoring the scroll offset partway through a book.
+  await key('Mod+1')
+  await waitPage(expectedPage)
+  const viewer = await page.locator('.pdf-viewer').elementHandle()
+  await app.evaluate(async ({ BaseWindow }, id) => {
+    const win = BaseWindow.getAllWindows().find(w => w.id !== id)
+    const original = win.getBounds()
+    for (let i = 0; i < 72; i++) {
+      const angle = i * Math.PI / 36
+      win.setSize(Math.round(940 + 355 * Math.sin(angle)), Math.round(650 + 130 * Math.cos(2 * angle)))
+      await new Promise(resolve => setTimeout(resolve, 15))
+    }
+    win.setBounds(original)
+  }, primaryId)
+  await waitPage(expectedPage)
+  assert.ok(await viewer.evaluate(el => el.isConnected), 'Resizing must keep the same live viewer')
+  assert.ok(await page.getByRole('tab', { selected: true }).isVisible())
+  await page.waitForFunction(num => {
+    const sheet = document.querySelector('[data-page="' + num + '"]')
+    const bitmap = sheet?.querySelector('canvas')
+    if (!bitmap) return false
+    const box = sheet.getBoundingClientRect()
+    const bounds = sheet.closest('.pdf-viewer').getBoundingClientRect()
+    return box.bottom > bounds.top && box.top < bounds.bottom &&
+      Math.abs(bitmap.width - box.width * devicePixelRatio) <= 1
+  }, expectedPage)
+  console.log('Repeated native resizes kept the window, toolbar, page and fitted canvas alive')
+}
+
 async function checkReferenceWindow() {
   await key('Mod+0')
   await key('Mod+Shift+b')
@@ -415,6 +483,19 @@ async function checkReferenceWindow() {
   await activeTab(long).waitFor()
   await waitPage(125)
   assert.equal(await windowCount(), 2)
+  await click('More options')
+  await click('Appearance…')
+  await theme('Dark')
+  await waitForPageColors(book, true)
+  await waitForPageColors(page, true)
+  await click('Done')
+  await resizeSecondWindow(primaryId, 125)
+  await click('More options')
+  await click('Appearance…')
+  await theme('Light')
+  await click('Done')
+  await waitForPageColors(book, false)
+  await waitForPageColors(page, false)
   await key('Mod+2')
   await key('End')
   await waitPage(550)
@@ -503,6 +584,7 @@ async function checkMultiOpenAndMove() {
   assert.equal(await windowCount(), 2)
   await waitPage(2)
   assert.equal(await byName('Zoom').innerText(), '100%')
+  await resizeSecondWindow(primaryId, 2)
   await closeSecondWindow(primaryId)
   page = paper
   await activeTab(handout).waitFor()
@@ -610,6 +692,7 @@ try {
   await page.getByText('Review on Monday').waitFor()
   await checkBookmarkFormat()
   await checkPanels()
+  await checkAppearance()
   await checkAnnotatedExport()
   const output = path.join(profile, 'Notes.md')
   await app.evaluate(({ dialog }, filePath) => {
@@ -637,6 +720,12 @@ try {
 
   await launch()
   await page.getByText(path.basename(sample)).waitFor()
+  assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'dark')
+  await shot('dark-welcome')
+  await click('Appearance…')
+  await theme('System')
+  await theme('Light')
+  await click('Done')
   await shot('recent')
   await page.getByText(path.basename(sample)).click()
   await waitPage(2)

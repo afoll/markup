@@ -10,7 +10,7 @@ export default function HighlightOverlay({ pageNumber, scale }: { pageNumber: nu
   if (!height || !highlights.length) return null
 
   return (
-    <svg className="absolute inset-0 w-full h-full pointer-events-none mix-blend-multiply">
+    <svg className="highlight-overlay absolute inset-0 w-full h-full pointer-events-none mix-blend-multiply">
       {highlights.map(h => (
         <g className="animate-fade-in" key={h.id}>
           {h.rects.map((rect, i) => (

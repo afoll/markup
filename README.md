@@ -26,6 +26,7 @@ The first run may download Electron. Drag a PDF into the window or press **Ctrl+
 
 ## Reading and annotation
 
+- Choose **⋯ → Appearance** for Light, Dark or System. In dark mode you can keep PDF pages in their original colors while the surrounding controls stay dark.
 - Open several PDFs with **Ctrl+O** or drag them into the reader. Use **Ctrl+Tab** to switch tabs without losing your place.
 - Choose **⋯ → View side by side** to see two parts of the same PDF. Each window scrolls and zooms independently. Both share bookmarks, notes, comments and highlights.
 - Switch between continuous scrolling, single pages and two-page spreads. Only nearby pages and thumbnails are rendered.

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { Appearance } from '../../electron/api'
 import type { NavigationTab, AnnotationTab, Panel, Bookmark } from '../types'
 import type { CommentDraft } from './commentStore'
 import { getSelectionPosition, useViewStore } from './viewStore'
@@ -22,7 +23,8 @@ type UI = {
   editor: BookmarkDraft | CommentDraft | null
   tool: 'highlight' | 'comment' | null
   shortcuts: boolean
-  pdfDialog: false | 'recognize' | 'searchable' | 'annotated'
+  pdfDialog: false | 'recognize' | 'searchable' | 'annotated' | 'appearance'
+  appearance: Appearance
   notice: string | null
   menu: { type: MenuType, id: string, x: number, y: number } | null
   togglePanel: (panel: Panel) => void
@@ -58,6 +60,7 @@ export const useUIStore = create<UI>(set => ({
   tool: null,
   shortcuts: false,
   pdfDialog: false,
+  appearance: { theme: 'light', darkPages: true },
   notice: null,
   menu: null,
   togglePanel: panel => set(s => {
