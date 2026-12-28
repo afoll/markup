@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Smooth small PDF text on standard-density displays and remove colored edges around letters on Windows.
+- Match page rendering to the monitor's physical pixels at fractional zoom and redraw when moving between displays with different scaling.
+
 ## 1.3.0
 
 - Open multiple PDFs in tabs and move a tab into its own window. Use Ctrl+T for a new tab and Ctrl+Shift+T to toggle the toolbar.

@@ -135,6 +135,42 @@ async function closeSecondWindow(primaryId) {
   await closed
 }
 
+// The long fixture is a letter-sized PDF with pure black type. At 135%
+// its edges land on fractional pixels, even on a 100% scale display.
+async function checkPageResolution() {
+  await click('Zoom')
+  const zoom = page.getByLabel('Custom zoom percentage')
+  await zoom.fill('135')
+  await zoom.press('Enter')
+  const sheet = page.locator('[data-page="1"][data-scale="1.35"]')
+  const [width, height] = await sheet.evaluate(element => new Promise(resolve => {
+    const observer = new ResizeObserver(([entry]) => {
+      observer.disconnect()
+      const size = entry.devicePixelContentBoxSize[0]
+      resolve([size.inlineSize, size.blockSize])
+    })
+    observer.observe(element, { box: 'device-pixel-content-box' })
+  }))
+  if (width * height > 12_000_000) return
+  // The old bitmap remains visible until the new render completes.
+  await page.waitForFunction(([w, h]) => {
+    const canvas = document.querySelector('[data-page="1"] canvas')
+    return canvas?.width === w && canvas.height === h
+  }, [width, height])
+  const result = await sheet.locator('canvas').evaluate(canvas => {
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, Math.ceil(canvas.height / 6))
+    let ink = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const [r, g, b] = [data[i], data[i + 1], data[i + 2]]
+      if (Math.max(r, g, b) - Math.min(r, g, b) > 5) return 'color fringe'
+      if (r < 200) ink++
+    }
+    return ink > 20 ? 'black text' : 'blank'
+  })
+  assert.equal(result, 'black text')
+  console.log('Fractional zoom matches physical pixels and black type has no colored edges')
+}
+
 async function checkTabs(paper) {
   const book = page
   assert.equal(await windowCount(), 1)
@@ -538,6 +574,7 @@ try {
   const paper = await newView(() => dropFile(long))
   await activeTab(long).waitFor()
   await waitPage(1)
+  await checkPageResolution()
   await key('Mod+2')
   await key('Mod+Shift+b')
   assert.equal(await page.locator('aside article').count(), 0)

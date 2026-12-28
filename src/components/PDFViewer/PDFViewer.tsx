@@ -12,7 +12,7 @@ function Reader({ numPages }: { numPages: number }) {
   const scroll = useRef<ScrollState | null>(null)
   const pointer = useRef<Point | null>(null)
   const [top, setTop] = useState(0)
-  const [size, setSize] = useState({ width: 0, height: 0, pixelRatio: 1 })
+  const [size, setSize] = useState({ width: 0, height: 0 })
   const dimensions = useDocumentStore(state => state.pageDimensions)
   const currentPage = useViewStore(state => state.currentPage)
   const mode = useViewStore(state => state.viewMode)
@@ -28,9 +28,7 @@ function Reader({ numPages }: { numPages: number }) {
     const measure = () => {
       const width = element.clientWidth
       const height = element.clientHeight
-      const pixelRatio = window.devicePixelRatio
-      setSize(old => width === old.width && height === old.height && pixelRatio === old.pixelRatio
-        ? old : { width, height, pixelRatio })
+      setSize(old => width === old.width && height === old.height ? old : { width, height })
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -164,7 +162,7 @@ function Reader({ numPages }: { numPages: number }) {
               role="group"
               aria-label={`Page ${pageNumber} of ${numPages}`}
             >
-              <PDFPage pageNumber={pageNumber} scale={scale} pixelRatio={size.pixelRatio} />
+              <PDFPage pageNumber={pageNumber} scale={scale} />
             </div>
           ))}
         </div>
