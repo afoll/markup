@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.2
+
+- Meet Dog-ear, Markup’s new logo. A folded page forms the Labrador’s blue ear. The logo follows the light or dark theme on the welcome screen and in **About Markup**.
+- Look for the new icon in the Windows installer, on the desktop and in the taskbar. A light outline keeps it visible against dark backgrounds.
+
 ## 1.7.1
 
 - Open **About Markup** on the start screen or in the reader’s **⋯** menu to check the version and browse licenses offline.
