@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 96 96">
+  <title>Markup — Dog-ear</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      #profile { fill: #f8f8f7 }
+      #fold { fill: #4b72ff }
+      #eye { fill: #191c24 }
+    }
+  </style>
+  <path id="profile" fill="#101114"
+        d="M4 53 47 10H59C68 10 71 19 74 27Q76 33 81 33H90Q93 33 93 36V47Q93 61 79 61H65C58 61 56 66 56 72V86H4Z"/>
+  <path id="fold" fill="#1548ff" d="M4 53 47 10V45Q47 53 39 53Z"/>
+  <circle id="eye" fill="#fcfcfd" cx="63" cy="32" r="4.7"/>
+</svg>

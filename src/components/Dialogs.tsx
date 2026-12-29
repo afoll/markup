@@ -71,7 +71,7 @@ function AboutDialog() {
   return (
     <Dialog key={view} title="About Markup" close={close}>
       <div className="flex items-center gap-4 my-5">
-        <img src="./icon.png" alt="" draggable={false} className="w-16 rounded-2xl shadow-soft" />
+        <img src="./icon.svg" alt="" draggable={false} className="size-16 shrink-0" />
         <div>
           <p className="font-semibold select-text">Version {version}</p>
           <p className="text-[13px] mt-1 text-gray-500">Read, annotate and search PDFs offline.</p>

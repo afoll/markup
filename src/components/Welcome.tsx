@@ -15,7 +15,7 @@ export default function Welcome() {
   return (
     <main className="flex flex-col h-full items-center justify-center bg-home gap-9">
       <div className="flex flex-col items-center">
-        <img src="./icon.png" draggable={false} alt="" className="h-[104px] rounded-[24%] shadow-lg mb-5" />
+        <img src="./icon.svg" draggable={false} alt="" className="size-[104px] mb-3" />
         <h1 className="text-[32px] font-semibold tracking-tight">Markup</h1>
         <p className="text-[15px] text-gray-500 mt-1 mb-6">Drop a PDF here to start reading</p>
         <button aria-label="Open PDF" onClick={chooseDocument} className="primary flex items-center gap-2 !px-5 !py-2.5 shadow-sm">

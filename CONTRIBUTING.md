@@ -22,6 +22,12 @@ See [How Markup works](docs/architecture.md) for the process boundaries, page co
 
 The About dialog and `THIRD-PARTY-NOTICES.txt` use the same [notice collector](scripts/notices.mjs). Production builds check the modules in each emitted JavaScript chunk against the packages in that list. Review copied files, CSS, WebAssembly and code embedded in upstream packages separately. Keep supplemental notices and their sources in [scripts/licenses](scripts/licenses). When upgrading the OCR core, check the libraries enabled in its upstream build before updating the version guard.
 
+## App icon
+
+[Dog-ear](public/icon.svg) is the editable logo. The folded page forms the Labrador’s ear. The welcome screen, About dialog and favicon use this SVG, which follows the light or dark theme.
+
+For the native window and package icons, export [public/icon.png](public/icon.png) from the light design at 1024 × 1024 with a transparent background. Place a 4-unit `#fcfcfd` stroke with round joins behind the profile in the 96-unit viewBox. The visible 2-unit edge keeps the dog distinct on dark desktops. Electron Builder generates the Windows icon sizes from the PNG.
+
 ## Windows packages
 
 Run `npm run release:win` on Windows x64 to build and verify both packages. The command compares all extracted files, runs the smoke test against the installer payload and writes `SHA256SUMS.txt` after success. It does not publish, register the app or test the Windows installer wizard. The first build may download Electron and packaging tools. Set `ELECTRON_BUILDER_CACHE` to override the default cache at `release/builder-cache`.

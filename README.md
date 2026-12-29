@@ -1,4 +1,4 @@
-# Markup
+# <img src="public/icon.svg" width="38" height="38" alt="" align="center"> Markup
 
 [![CI](https://github.com/afoll/markup/actions/workflows/ci.yml/badge.svg)](https://github.com/afoll/markup/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
