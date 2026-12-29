@@ -20,6 +20,23 @@ test('exports bookmarks in user order and highlights by page, escaping embedded 
   assert.equal(formatNotes('A', [], []), '# A\n')
 })
 
+test('exports all bookmark levels, even below collapsed headings and beyond Markdown heading depth', () => {
+  const headings = ['Part *A*', 'Section', 'Notes', 'More', 'Subgroup'].map((title, order) => ({
+    title, order, kind: 'heading', id: String(order), parentId: order ? String(order - 1) : undefined,
+    pageNum: 99, collapsed: true, bold: order === 0,
+  }))
+  const output = formatNotes('Book', [
+    { title: 'Last', order: 7, pageNum: 1 },
+    ...headings,
+    { title: 'Entry', order: 5, pageNum: 3, parentId: '4', note: 'One\nTwo' },
+    { title: 'Back up', order: 6, pageNum: 5, parentId: '0' },
+  ], [])
+  assert.deepEqual(output.split('\n\n'), [
+    '# Book', '## Bookmarks', '### **Part \\*A\\***', '#### Section', '##### Notes', '###### More',
+    '- Subgroup', '  - Entry · Page 3', '    One  \n    Two', '#### Back up · Page 5', '### Last · Page 1\n',
+  ])
+})
+
 test('mixed text marks keep their style, color and literal text in reading order', () => {
   const mark = { pageNum: 1, color: 'green', timestamp: 0, text: '~~literal~~' }
   const result = formatNotes('A', [], [

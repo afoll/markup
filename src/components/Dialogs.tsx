@@ -10,6 +10,7 @@ import { useHighlightStore } from '../stores/highlightStore'
 import { markStyles, textMarkTools } from './textMarkTools'
 import type { BookmarkStyle } from '../types'
 import BookmarkFormat from './BookmarkFormat'
+import { headingChoices } from '../lib/bookmarkTree'
 import CommentEditor from './CommentEditor'
 import { modifier } from '../hooks/useKeyboardShortcuts'
 import { useDocumentStore } from '../stores/documentStore'
@@ -162,6 +163,7 @@ const shortcuts: [string, string, boolean?][] = [
   ['Save annotated PDF', 'Shift + S'],
   ['Zoom in / out', '+ / −'], ['Actual size', '0'], ['Fit width / page / height', '1 / 2 / 3'],
   ['Export notes', 'E'], ['Undo', 'Z'], ['Redo', 'Shift + Z'],
+  ['Go back / forward', 'Alt + ← / →', true],
   ['Previous / next page', '← / →', true], ['First / last page', 'Home / End', true],
 ]
 
@@ -238,7 +240,7 @@ function AnnotatedPdfDialog() {
   const groups = [
     ...markStyles.map(style => [style, textMarkTools[style].label + 's', counts[style]] as const),
     ['comments', 'Comments', comments.size],
-    ['bookmarks', 'Bookmarks', bookmarks.size],
+    ['bookmarks', [...bookmarks.values()].some(b => b.kind === 'heading') ? 'Bookmarks and headings' : 'Bookmarks', bookmarks.size],
   ] as const
   const [selected, setSelected] = useState({ highlight: true, underline: true, strikethrough: true, comments: true, bookmarks: true })
   const canSave = groups.some(([key, , count]) => selected[key] && count > 0)
@@ -368,25 +370,32 @@ function RecognitionDialog() {
 }
 
 function BookmarkEditor({ editor }: { editor: BookmarkDraft }) {
+  const bookmarks = useBookmarkStore(s => s.bookmarks)
+  const choices = headingChoices([...bookmarks.values()], editor.id ? [editor.id] : [])
+  const heading = editor.kind === 'heading'
+  const label = heading ? 'heading' : 'bookmark'
   const { color, bold, italic } = editor
   const [style, setStyle] = useState<BookmarkStyle>({ color, bold, italic })
   const close = () => useUIStore.setState({ editor: null })
   return (
-    <Dialog title={editor.id ? 'Edit bookmark' : 'Add bookmark'} close={close}>
+    <Dialog title={`${editor.id ? 'Edit' : 'Add'} ${label}`} close={close}>
       <form className="space-y-4" onSubmit={event => {
         event.preventDefault()
         const data = new FormData(event.currentTarget)
         const title = String(data.get('title')).trim() || `Page ${editor.pageNum}`
-        const note = String(data.get('note')).trim()
+        const parentId = String(data.get('parent') ?? '') || undefined
+        const note = heading ? undefined : String(data.get('note')).trim()
+        const fields = { title, note, parentId, ...style }
         const { addBookmark, updateBookmark } = useBookmarkStore.getState()
-        if (editor.id) updateBookmark(editor.id, { title, note, ...style })
-        else addBookmark({ pageNum: editor.pageNum, fraction: editor.fraction, title, note, ...style })
+        if (editor.id) updateBookmark(editor.id, fields)
+        else addBookmark({ pageNum: editor.pageNum, fraction: editor.fraction, kind: editor.kind, ...fields }, editor.groupIds)
         close()
       }}>
         <div>
           <label className="block mb-1.5">Title
             <input className="field mt-1.5" autoFocus name="title" maxLength={240}
-              style={bookmarkTitleStyle(style)} defaultValue={editor.title} placeholder={`Page ${editor.pageNum}`}
+              style={bookmarkTitleStyle(style)} defaultValue={editor.title} required={heading} pattern={heading ? '.*\\S.*' : undefined}
+              placeholder={heading ? 'Heading title' : `Page ${editor.pageNum}`}
               onKeyDown={event => {
                 if (!(event.ctrlKey || event.metaKey) || event.altKey) return
                 const key = event.key.toLowerCase()
@@ -398,12 +407,20 @@ function BookmarkEditor({ editor }: { editor: BookmarkDraft }) {
           </label>
           <BookmarkFormat value={style} change={patch => setStyle({ ...style, ...patch })} custom />
         </div>
-        <label className="block">Note <span className="text-gray-500">(optional)</span>
+        {choices.length > 0 && <label className="block">Under heading
+          <select name="parent" className="field mt-1.5" defaultValue={editor.parentId ?? ''}>
+            <option value="">Top level</option>
+            {choices.map(({ id, path }) => <option key={id} value={id}>{path}</option>)}
+          </select>
+        </label>}
+        {!heading && <label className="block">Note <span className="text-gray-500">(optional)</span>
           <textarea className="field mt-1.5 resize-none" name="note" rows={3} defaultValue={editor.note} />
-        </label>
+        </label>}
         <div className="flex items-center justify-between">
-          <span className="text-gray-500">Page {editor.pageNum}</span>
-          <button className="primary">{editor.id ? 'Save changes' : 'Add bookmark'}</button>
+          <span className="text-gray-500">{heading
+            ? editor.groupIds?.length ? `${editor.groupIds.length} selected` : ''
+            : `Page ${editor.pageNum}`}</span>
+          <button className="primary">{editor.id ? 'Save changes' : `Add ${label}`}</button>
         </div>
       </form>
     </Dialog>

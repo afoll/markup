@@ -32,6 +32,7 @@ const api: ElectronAPI = {
   setAppearance: appearance => ipcRenderer.invoke('set-appearance', appearance),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   openReleases: () => ipcRenderer.invoke('open-releases'),
+  openExternalLink: url => ipcRenderer.invoke('open-external-link', url),
   readPdfFile: path => ipcRenderer.invoke('read-pdf-file', path),
   exportMarkdown: (path, content) => ipcRenderer.invoke('export-markdown', path, content),
   savePdfCopy: (path, data, kind) => ipcRenderer.invoke('save-pdf-copy', path, data, kind),

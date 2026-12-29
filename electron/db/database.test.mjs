@@ -14,6 +14,11 @@ const pdf = join('Journal', 'Volume II .. 2026.pdf')
 const original = createHash('sha256').update('original document').digest('hex')
 const replacement = createHash('sha256').update('unrelated document').digest('hex')
 const bookmark = { id: 'a', title: 'Preface', pageNum: 2, order: 1, timestamp: 123 }
+const chapter = { ...bookmark, id: 'chapter', kind: 'heading', title: 'Chapter 1', collapsed: false }
+const section = { ...chapter, id: 'section', title: 'Introduction', parentId: chapter.id, collapsed: true }
+const child = { ...bookmark, parentId: section.id, note: 'See page 11', fraction: 0.34, bold: true }
+const appendix = { ...chapter, id: 'appendix', title: 'Appendix' }
+const inOrder = (...items) => items.map((row, order) => ({ ...row, order }))
 const comment = { id: 'c', text: 'Check the figures.\nPage 12?', pageNum: 2, x: 73.2, y: 480, timestamp: 123 }
 const highlight = {
   id: 'h', text: 'Café', pageNum: 2, color: 'green', style: 'highlight', timestamp: 456,
@@ -86,6 +91,27 @@ test('reads the original SQLite schema and saves edits across restarts', t => {
   }
 })
 
+test('nested headings, collapse state and 150 bookmarks survive reopening the same PDF at a new path', t => {
+  const database = tempDatabase(t)
+  const leaves = Array.from({ length: 150 }, (_, i) => ({ ...child, id: 'leaf-' + i, pageNum: i + 1 }))
+  const bookmarks = inOrder(chapter, section, ...leaves, appendix)
+  const db = new Library(database)
+  try {
+    const { annotations: base } = openLibrary(db, pdf, original)
+    saveAnnotations(db, original, { base, bookmarks })
+    db.savePreferences({ sidebarTab: 'outline' })
+  } finally {
+    db.close()
+  }
+  const reopened = new Library(database)
+  try {
+    assert.deepEqual(openLibrary(reopened, 'moved.pdf', original).annotations.bookmarks, bookmarks)
+    assert.equal(reopened.getPreferences().sidebarTab, 'outline')
+  } finally {
+    reopened.close()
+  }
+})
+
 test('page colors preserve old dark mode choices and can be set independently of the theme', t => {
   const db = new Library(':memory:')
   t.after(() => db.close())
@@ -110,7 +136,7 @@ test('preferences reject unknown keys and invalid values without writing partial
   assert.equal(before.viewMode, 'two-page-continuous')
   for (const bad of [
     null, [], { appearance }, { surprise: 2 }, { sidebarOpen: undefined },
-    { toolbarVisible: 1 }, { sidebarWidth: 224 }, { annotationsWidth: 441 }, { annotationsTab: 'bookmarks' },
+    { toolbarVisible: 1 }, { sidebarWidth: 224 }, { annotationsWidth: 441 }, { annotationsTab: 'bookmarks' }, { sidebarTab: 'comments' },
     { activePanel: 'hidden' }, { zoom: Infinity }, { zoomMode: 'fit' }, { viewMode: 'spread' }, { color: 'lime' },
   ]) {
     assert.throws(() => db.savePreferences(bad && !Array.isArray(bad) ? { zoom: 250, ...bad } : bad), /Invalid reading/)
@@ -154,6 +180,26 @@ test('invalid edits cannot clear a list or advance the revision, including edits
     { ...first, revision: -1 }, { ...second, revision: second.revision + 1 }]) {
     assert.throws(() => saveAnnotations(db, original, { base, highlights: [] }), /Invalid/)
   }
+  assert.deepEqual(db.readAnnotations(original), second)
+})
+
+test('bad parents, cycles and noncontiguous subtrees never replace a valid library', t => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  const { annotations } = openLibrary(db, pdf, original)
+  const first = saveAnnotations(db, original, { base: annotations, bookmarks: inOrder(chapter, section, child) })
+  const second = saveAnnotations(db, original, { base: first, highlights: [highlight] })
+  for (const base of [first, second]) {
+    for (const bookmarks of [
+      [{ ...bookmark, kind: 'chapter' }], [{ ...chapter, collapsed: 'yes' }], [{ ...bookmark, collapsed: false }],
+      [{ ...bookmark, parentId: '' }], [child], [{ ...chapter, parentId: chapter.id }],
+      inOrder(bookmark, { ...section, parentId: bookmark.id }), inOrder({ ...chapter, parentId: section.id }, section),
+      inOrder(chapter, section, appendix, child),
+    ]) {
+      assert.throws(() => saveAnnotations(db, original, { base, bookmarks, highlights: [] }), /Invalid bookmark/)
+    }
+  }
+  assert.throws(() => saveAnnotations(db, original, { base: { ...first, bookmarks: [child] }, bookmarks: [] }), /Invalid bookmark/)
   assert.deepEqual(db.readAnnotations(original), second)
 })
 
@@ -287,6 +333,52 @@ test('edits in two windows merge additions and preserve a concurrent deletion', 
   assert.deepEqual(after.highlights.map(h => h.id), ['h3'])
   assert.deepEqual(after.bookmarks.map(b => b.id), ['c'])
   assert.deepEqual(openLibrary(library, pdf, original).annotations, after)
+})
+
+test('concurrent heading deletion lifts new children in place without undoing moves', t => {
+  for (const deletionFirst of [true, false]) {
+    const db = new Library(':memory:')
+    t.after(() => db.close())
+    const { annotations } = openLibrary(db, pdf, original)
+    const tail = { ...child, id: 'tail', parentId: chapter.id }
+    const extra = { ...child, id: 'new' }
+    const lifted = { ...child, parentId: chapter.id }
+    const moved = { ...child, parentId: appendix.id }
+    const base = saveAnnotations(db, original, { base: annotations, bookmarks: inOrder(chapter, section, child, tail, appendix) })
+    const deletion = inOrder(chapter, lifted, tail, appendix)
+    const additions = inOrder(chapter, section, extra, tail, appendix, moved)
+    saveAnnotations(db, original, { base, bookmarks: deletionFirst ? deletion : additions })
+    const merged = saveAnnotations(db, original, { base, bookmarks: deletionFirst ? additions : deletion })
+    assert.deepEqual(merged.bookmarks, inOrder(chapter, { ...extra, parentId: chapter.id }, tail, appendix, moved))
+  }
+})
+
+test('concurrent subtree moves, collapse, edits and separate sibling reorders merge independently', t => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  const { annotations } = openLibrary(db, pdf, original)
+  const a = { ...child, id: 'second' }
+  const b = { ...child, id: 'third', parentId: appendix.id }
+  const c = { ...child, id: 'fourth', parentId: appendix.id }
+  const base = saveAnnotations(db, original, { base: annotations, bookmarks: inOrder(chapter, section, child, a, appendix, b, c) })
+  const moved = { ...section, parentId: appendix.id }
+  const renamed = { ...child, title: 'Updated preface' }
+  saveAnnotations(db, original, { base, bookmarks: inOrder(chapter, appendix, c, moved, renamed, a, b) })
+  const merged = saveAnnotations(db, original, {
+    base, bookmarks: inOrder(chapter, { ...section, collapsed: false }, a, child, appendix, b, c),
+  })
+  assert.deepEqual(merged.bookmarks, inOrder(chapter, appendix, c, { ...moved, collapsed: false }, a, renamed, b))
+})
+
+test('opposite heading moves in two windows cannot hide a cyclic subtree', t => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  const { annotations } = openLibrary(db, pdf, original)
+  const base = saveAnnotations(db, original, { base: annotations, bookmarks: inOrder(chapter, section, child, appendix) })
+  saveAnnotations(db, original, { base, bookmarks: inOrder(appendix, { ...chapter, parentId: appendix.id }, section, child) })
+  const nested = { ...appendix, parentId: chapter.id }
+  const merged = saveAnnotations(db, original, { base, bookmarks: inOrder(chapter, section, child, nested) })
+  assert.deepEqual(merged.bookmarks, inOrder(chapter, section, child, nested))
 })
 
 test('concurrent title, note and order changes keep their independent edits', t => {

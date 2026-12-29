@@ -30,7 +30,7 @@ export async function restorePreferences() {
   if (typeof p.sidebarWidth === 'number') ui.setPanelWidth(legacyAnnotations ? 'annotations' : 'navigation', p.sidebarWidth)
   if (typeof p.annotationsWidth === 'number') ui.setPanelWidth('annotations', p.annotationsWidth)
   useUIStore.setState({
-    sidebarTab: p.sidebarTab === 'bookmarks' ? 'bookmarks' : 'thumbnails',
+    sidebarTab: p.sidebarTab === 'bookmarks' || p.sidebarTab === 'outline' ? p.sidebarTab : 'thumbnails',
     sidebarOpen: !legacyAnnotations && p.sidebarOpen === true,
     annotationsTab: (p.annotationsTab ?? p.sidebarTab) === 'comments' ? 'comments' : 'highlights',
     annotationsOpen: typeof p.annotationsOpen === 'boolean' ? p.annotationsOpen : legacyAnnotations && p.sidebarOpen === true,

@@ -60,6 +60,7 @@ async function openDocument(path: string) {
     restoreAnnotations(annotations)
     useDocumentStore.setState(next)
     useViewStore.getState().goToPosition(position.page, position.fraction)
+    useViewStore.setState({ backStack: [], forwardStack: [] })
     document.title = next.fileName + ' — Markup'
   } catch (error) {
     void next?.pdfDocument.destroy().catch(console.error)

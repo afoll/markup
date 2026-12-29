@@ -75,6 +75,10 @@ function onKey(event: KeyboardEvent) {
     }
     if (!ui.toolbarVisible) return action(() => useUIStore.setState({ toolbarVisible: true }))
   }
+  if (!input && !mod && event.altKey && !event.shiftKey) {
+    if (key === 'arrowleft') return action(view.goBack)
+    if (key === 'arrowright') return action(view.goForward)
+  }
   if (input || mod || event.altKey || event.shiftKey) return
   switch (key) {
     case 'arrowright': case 'pagedown': return action(view.nextPage)

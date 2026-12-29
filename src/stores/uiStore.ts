@@ -4,7 +4,7 @@ import type { NavigationTab, AnnotationTab, Panel, Bookmark, TextMarkStyle } fro
 import type { CommentDraft } from './commentStore'
 import { getSelectionPosition, useViewStore } from './viewStore'
 
-export type BookmarkDraft = Omit<Bookmark, 'id' | 'timestamp' | 'order'> & { id?: string }
+export type BookmarkDraft = Omit<Bookmark, 'id' | 'timestamp' | 'order'> & { id?: string, groupIds?: string[] }
 type MenuType = 'highlight' | 'bookmark' | 'comment'
 type UI = {
   sidebarOpen: boolean
@@ -69,7 +69,7 @@ export const useUIStore = create<UI>(set => ({
       ? { sidebarOpen: !visible, activePanel: visible ? 'annotations' : 'navigation' }
       : { annotationsOpen: !visible, activePanel: visible ? 'navigation' : 'annotations' }
   }),
-  setSidebarTab: tab => set(tab === 'thumbnails' || tab === 'bookmarks'
+  setSidebarTab: tab => set(tab === 'thumbnails' || tab === 'bookmarks' || tab === 'outline'
     ? { sidebarTab: tab, sidebarOpen: true, activePanel: 'navigation' }
     : { annotationsTab: tab, annotationsOpen: true, activePanel: 'annotations' }),
   setPanelWidth: (panel, width) => {
@@ -89,7 +89,12 @@ export function notify(notice: string) {
   noticeTimeout = window.setTimeout(() => useUIStore.setState({ notice: null }), 3300)
 }
 
-export function newBookmark() {
+export function newHeading(parentId?: string, groupIds?: string[]) {
+  const pageNum = useViewStore.getState().currentPage
+  useUIStore.setState({ editor: { kind: 'heading', pageNum, title: '', parentId, groupIds }, menu: null, tool: null })
+}
+
+export function newBookmark(parentId?: string) {
   const selection = getSelectionPosition()
   const snippet = selection && window.getSelection()?.toString().trim().replace(/\s+/g, ' ')
   const { currentPage, position } = useViewStore.getState()
@@ -98,7 +103,7 @@ export function newBookmark() {
   const pageNum = selection?.page ?? currentPage
   const fraction = selection?.fraction ?? (position.page === pageNum ? position.fraction : 0)
   const title = snippet ? snippet.slice(0, 80) : `Page ${pageNum}`
-  useUIStore.setState({ editor: { pageNum, title, fraction }, menu: null, tool: null })
+  useUIStore.setState({ editor: { pageNum, title, fraction, parentId }, menu: null, tool: null })
 }
 
 export function editComment(editor: CommentDraft) {

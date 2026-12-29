@@ -47,6 +47,10 @@ export interface ViewStore {
   zoomMode: ZoomMode
   viewMode: ViewMode
   navigation: { page: number, fraction?: number, rect?: PDFRect }
+  backStack: ViewStore['position'][]
+  forwardStack: ViewStore['position'][]
+  goBack: () => void
+  goForward: () => void
 
   setPage: (page: number) => void
   goToPosition: (page: number, fraction: number) => void
@@ -80,10 +84,11 @@ export interface BookmarkStore {
   bookmarksByPage: Map<number, string[]>
   isDirty: boolean
 
-  addBookmark: (bookmark: Omit<Bookmark, 'id' | 'timestamp' | 'order'>) => void
+  addBookmark: (bookmark: Omit<Bookmark, 'id' | 'timestamp' | 'order'>, groupIds?: string[]) => void
   removeBookmark: (id: string) => void
   updateBookmark: (id: string, updates: Partial<Omit<Bookmark, 'id' | 'timestamp'>>) => void
-  reorderBookmarks: (bookmarkIds: string[]) => void
+  moveBookmarks: (ids: string[], parentId?: string, beforeId?: string) => void
+  collapseAll: (collapsed: boolean) => void
   replaceBookmarks: (data: Bookmark[]) => void
   getBookmarksForPage: (pageNum: number) => Bookmark[]
 }
@@ -114,6 +119,6 @@ export interface SearchStore {
   toggleWholeWord: () => void
 }
 
-export type NavigationTab = 'thumbnails' | 'bookmarks'
+export type NavigationTab = 'thumbnails' | 'outline' | 'bookmarks'
 export type AnnotationTab = 'highlights' | 'comments'
 export type Panel = 'navigation' | 'annotations'

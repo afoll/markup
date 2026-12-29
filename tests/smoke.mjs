@@ -6,6 +6,7 @@ import path from 'node:path'
 import { _electron as electron } from 'playwright-core'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { makePDF } from './long-document.mjs'
+import { checkNavigation } from './navigation-smoke.mjs'
 import { makeFieldGuide, makeHandout, makeScan } from './reader-documents.mjs'
 
 const profile = await mkdtemp(path.join(tmpdir(), 'markup-smoke-'))
@@ -1205,6 +1206,7 @@ try {
   }
   console.log('History clearing preserves annotations. Save failure and retry OK')
   await checkMultiOpenAndMove()
+  await checkNavigation()
   assert.deepEqual(errors, [])
 } catch (error) {
   if (page && !page.isClosed()) {

@@ -6,11 +6,15 @@ import { colors, lineColors } from './highlightColors.ts'
 export type AnnotationSelection = Omit<Annotations, 'revision'> & { includeBookmarkNotes: boolean }
 type Viewport = ReturnType<PDFPageProxy['getViewport']>
 type Mark = { pageNum: number, text: string, timestamp: number }
+type PdfBookmark = BookmarkStyle & { title: string, parentId?: string } & (
+  { kind: 'heading', id: string, collapsed?: boolean } |
+  { kind?: undefined, pageNum: number, point: number[] }
+)
 export type Box = [number, number, number, number]
 export interface PdfAnnotations {
   highlights: (Mark & { style: TextMarkStyle, color: string, quads: number[][] })[]
   comments: (Mark & { box: Box, rotation: number })[]
-  bookmarks: (BookmarkStyle & { title: string, pageNum: number, point: number[] })[]
+  bookmarks: PdfBookmark[]
 }
 
 // Markup stores positions on a displayed page at scale 1 with the origin
@@ -43,8 +47,9 @@ function noteBox(view: Viewport, x: number, y: number): Box {
 export async function prepareAnnotations(pdf: PDFDocumentProxy, selection: AnnotationSelection,
   signal: AbortSignal): Promise<PdfAnnotations> {
   const { highlights, comments, bookmarks, includeBookmarkNotes } = selection
-  const numbers = new Set([...highlights, ...comments, ...bookmarks].map(mark => mark.pageNum))
-  if (!numbers.size) throw Error('Choose at least one annotation to share.')
+  const destinations = bookmarks.filter(mark => mark.kind !== 'heading')
+  const numbers = new Set([...highlights, ...comments, ...destinations].map(mark => mark.pageNum))
+  if (!numbers.size && !bookmarks.length) throw Error('Choose at least one annotation to share.')
   const views = new Map<number, Viewport>()
   for (const pageNum of numbers) {
     signal.throwIfAborted()
@@ -59,8 +64,10 @@ export async function prepareAnnotations(pdf: PDFDocumentProxy, selection: Annot
     const view = views.get(pageNum)!
     return { pageNum, text, timestamp, box: noteBox(view, x, y), rotation: view.rotation }
   })
-  const outline = [...bookmarks].sort((a, b) => a.order - b.order).map(mark => {
-    const { pageNum, title, color, bold, italic, timestamp, note } = mark
+  const outline = [...bookmarks].sort((a, b) => a.order - b.order).map((mark): PdfBookmark => {
+    const { pageNum, title, color, bold, italic, timestamp, note, parentId } = mark
+    const common = { title, color, bold, italic, parentId }
+    if (mark.kind === 'heading') return { ...common, kind: 'heading', id: mark.id, collapsed: mark.collapsed }
     const view = views.get(pageNum)!
     const top = (mark.fraction ?? 0) * view.height
     if (includeBookmarkNotes && note?.trim()) {
@@ -69,7 +76,7 @@ export async function prepareAnnotations(pdf: PDFDocumentProxy, selection: Annot
         box: noteBox(view, view.width - 18, view.height - top - 12),
       })
     }
-    return { pageNum, title, color, bold, italic, point: view.convertToPdfPoint(0, top) }
+    return { ...common, pageNum, point: view.convertToPdfPoint(0, top) }
   })
   return {
     bookmarks: outline,

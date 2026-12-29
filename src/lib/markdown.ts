@@ -11,10 +11,19 @@ export function formatNotes(name: string, bookmarks: Bookmark[], highlights: Hig
   const lines = ['# ' + literal(name), '']
   if (bookmarks.length) {
     lines.push('## Bookmarks', '')
-    for (const mark of bookmarks) {
+    const depths = new Map<string, number>()
+    for (const mark of [...bookmarks].sort((a, b) => a.order - b.order)) {
+      const depth = mark.parentId ? depths.get(mark.parentId) ?? 0 : 0
+      if (mark.kind === 'heading') depths.set(mark.id, depth + 1)
+      // Markdown only supports six heading levels. Continue with nested lists.
+      const prefix = depth < 4 ? '#'.repeat(3 + depth) : '  '.repeat(depth - 4) + '-'
       const emphasis = (mark.bold ? '**' : '') + (mark.italic ? '*' : '')
-      lines.push(`### ${emphasis}${literal(mark.title)}${emphasis} · Page ${mark.pageNum}`, '')
-      if (mark.note) lines.push(literal(mark.note).replace(/\r?\n/g, '  \n'), '')
+      const page = mark.kind === 'heading' ? '' : ` · Page ${mark.pageNum}`
+      lines.push(`${prefix} ${emphasis}${literal(mark.title)}${emphasis}${page}`, '')
+      if (mark.kind !== 'heading' && mark.note) {
+        const indent = '  '.repeat(Math.max(0, depth - 3))
+        lines.push(indent + literal(mark.note).replace(/\r?\n/g, '  \n' + indent), '')
+      }
     }
   }
   if (highlights.length) {

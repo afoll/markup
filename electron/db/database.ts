@@ -39,12 +39,26 @@ function validateHighlight(mark: HighlightRecord) {
 
 function validateBookmark(mark: BookmarkRecord) {
   if (!validMark(mark) || !validText(mark.title) || !Number.isSafeInteger(mark.order) || mark.order < 0
+      || (mark.kind !== undefined && mark.kind !== 'heading')
+      || (mark.parentId !== undefined && !validText(mark.parentId))
+      || (mark.collapsed !== undefined && (mark.kind !== 'heading' || typeof mark.collapsed !== 'boolean'))
       || (mark.note !== undefined && (typeof mark.note !== 'string' || mark.note.includes('\0')))
       || (mark.color !== undefined && (typeof mark.color !== 'string' || !/^#[\da-f]{6}$/i.test(mark.color)))
       || (mark.bold !== undefined && typeof mark.bold !== 'boolean')
       || (mark.italic !== undefined && typeof mark.italic !== 'boolean')) throw Error('Invalid bookmark data')
   if (mark.fraction !== undefined) validateFraction(mark.fraction)
   return mark
+}
+
+// Only an open ancestor can be a parent in the stored reading order. This
+// also rules out missing parents, cycles and children of ordinary bookmarks.
+function validateBookmarkTree(marks: BookmarkRecord[]) {
+  const ancestors: string[] = []
+  for (const mark of marks) {
+    while (ancestors.length && ancestors[ancestors.length - 1] !== mark.parentId) ancestors.pop()
+    if (mark.parentId !== undefined && !ancestors.length) throw Error('Invalid bookmark hierarchy')
+    if (mark.kind === 'heading') ancestors.push(mark.id)
+  }
 }
 
 function validateComment(mark: CommentRecord) {
@@ -70,6 +84,9 @@ function validateBatch(batch: Batch) {
   }
   check(batch.highlights, validateHighlight)
   check(batch.bookmarks, validateBookmark)
+  if (batch.bookmarks?.some(mark => mark.parentId !== undefined)) {
+    validateBookmarkTree([...batch.bookmarks].sort((a, b) => a.order - b.order))
+  }
   check(batch.comments, validateComment)
 }
 
@@ -91,7 +108,7 @@ function validPreference(key: string, value: unknown) {
   switch (key) {
     case 'sidebarOpen': case 'annotationsOpen': case 'toolbarVisible': return typeof value === 'boolean'
     case 'sidebarWidth': case 'annotationsWidth': return typeof value === 'number' && value >= 225 && value <= 440
-    case 'sidebarTab': return value === 'thumbnails' || value === 'bookmarks'
+    case 'sidebarTab': return value === 'thumbnails' || value === 'bookmarks' || value === 'outline'
     case 'annotationsTab': return value === 'highlights' || value === 'comments'
     case 'activePanel': return value === 'navigation' || value === 'annotations'
     case 'viewMode': return value === 'continuous' || value === 'single' || value === 'two-page' || value === 'two-page-continuous'
@@ -178,6 +195,9 @@ export class Library {
       if (!bookmarkColumns.has('color')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN color TEXT')
       if (!bookmarkColumns.has('bold')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN bold INTEGER')
       if (!bookmarkColumns.has('italic')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN italic INTEGER')
+      if (!bookmarkColumns.has('kind')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN kind TEXT')
+      if (!bookmarkColumns.has('parent_id')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN parent_id TEXT')
+      if (!bookmarkColumns.has('collapsed')) this.db.exec('ALTER TABLE bookmarks ADD COLUMN collapsed INTEGER')
       this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_files_hash ON files(content_hash)')
     })
   }
@@ -360,13 +380,15 @@ export class Library {
     if (bookmarks) {
       this.db.prepare('DELETE FROM bookmarks WHERE file_id = ?').run(id)
       const insert = this.db.prepare(`
-        INSERT INTO bookmarks (id, file_id, page_num, title, note, order_index, timestamp, fraction, color, bold, italic)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO bookmarks (id, file_id, page_num, title, note, order_index, timestamp, fraction, color, bold, italic,
+          kind, parent_id, collapsed)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const mark of bookmarks) {
-        const { color, bold, italic } = mark
+        const { color, bold, italic, kind, parentId, collapsed } = mark
         insert.run(mark.id, id, mark.pageNum, mark.title, mark.note ?? null, mark.order, mark.timestamp, mark.fraction ?? null,
-          color ?? null, bold === undefined ? null : Number(bold), italic === undefined ? null : Number(italic))
+          color ?? null, bold === undefined ? null : Number(bold), italic === undefined ? null : Number(italic),
+          kind ?? null, parentId ?? null, collapsed === undefined ? null : Number(collapsed))
       }
     }
     if (comments) {
@@ -409,20 +431,27 @@ export class Library {
 
   private readBookmarks(fileId: number) {
     const rows = this.db.prepare(`
-      SELECT id, page_num AS pageNum, title, note, order_index AS "order", timestamp, fraction, color, bold, italic
-      FROM bookmarks WHERE file_id = ? ORDER BY order_index
-    `).all(fileId) as unknown as Array<Omit<BookmarkRecord, 'note' | 'fraction' | keyof BookmarkStyle> & {
+      SELECT id, page_num AS pageNum, title, note, order_index AS "order", timestamp, fraction, color, bold, italic,
+        kind, parent_id AS parentId, collapsed
+      FROM bookmarks WHERE file_id = ? ORDER BY order_index, rowid
+    `).all(fileId) as unknown as Array<Omit<BookmarkRecord, 'note' | 'fraction' | 'kind' | 'parentId' | 'collapsed' | keyof BookmarkStyle> & {
       note: string | null; fraction: number | null
+      kind: 'heading' | null; parentId: string | null; collapsed: number | null
       color: string | null; bold: number | null; italic: number | null
     }>
-    return rows.map(({ note, fraction, color, bold, italic, ...row }) => validateBookmark({
+    const marks = rows.map(({ note, fraction, color, bold, italic, kind, parentId, collapsed, ...row }) => validateBookmark({
       ...row,
+      ...(kind === null ? {} : { kind }),
+      ...(parentId === null ? {} : { parentId }),
+      ...(collapsed === null ? {} : { collapsed: !!collapsed }),
       ...(color === null ? {} : { color }),
       ...(bold === null ? {} : { bold: !!bold }),
       ...(italic === null ? {} : { italic: !!italic }),
       ...(note === null ? {} : { note }),
       ...(fraction === null ? {} : { fraction }),
     }))
+    validateBookmarkTree(marks)
+    return marks
   }
 
   private readComments(fileId: number | bigint): CommentRecord[] {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0
+
+- Browse and search the PDF’s own chapters in **Outline**. Follow embedded links to other pages, footnotes and endnotes. **Alt+←** returns to your reading position and **Alt+→** goes forward. Web links show a confirmation before opening in your browser.
+- Organize personal bookmarks under collapsible headings and subheadings. Select a range or all visible bookmarks to move them together. Search finds entries in closed groups. Removing a heading keeps its contents.
+- Keep your bookmark hierarchy in annotated PDF copies and Markdown exports. Existing bookmarks start at the top level.
+
 ## 1.8.0
 
 - Choose **Single page** or **Two pages** under **Layout** and turn **Continuous scrolling** on or off independently. With scrolling off, turn one page or spread at a time with the wheel or arrow keys.

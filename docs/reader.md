@@ -36,11 +36,29 @@ The first open view of a PDF controls the saved reading position. When you close
 
 ## Navigation and annotations
 
-Use **Toggle navigation** on the left of the toolbar for **Pages** and **Bookmarks**. Use **Toggle annotations** near the right end for **Text marks** and **Comments**. Drag the inside edge of either panel to resize it. Narrow windows show the most recently used panel. Widen the window to see both again.
+Use **Toggle navigation** on the left of the toolbar for **Pages**, **Outline** and **Bookmarks**. Use **Toggle annotations** near the right end for **Text marks** and **Comments**. Drag the inside edge of either panel to resize it. Narrow windows show the most recently used panel. Widen the window to see both again.
 
 Choose **Add a comment** (the speech bubble with a plus) and click anywhere on a page, including on a scan. To pin a comment beside a passage, select the text and choose the speech bubble beside the highlight colors. Type your comment and choose **Save comment** or press **Ctrl+Enter**. Press **Esc** to cancel.
 
 Click a yellow pin to read, edit or delete the comment. Press **Ctrl+Shift+M** to search comments on the right, then click an entry to jump to the pin. Use the entry’s **⋯** menu to edit or delete it. **Ctrl+Z** undoes a deletion.
+
+### Follow chapters and links
+
+Open **Outline** for the chapters included by the PDF’s author. Click a chapter title to jump to it or the arrow beside it to show its sections. Searching includes closed sections. Some PDFs have a printed table of contents without an embedded outline.
+
+Click an embedded link on a page to follow it. Press **Alt+←** to go back to where you were and **Alt+→** to go forward. Each tab has its own history. Look for the arrows near **Open PDF**, or in **⋯** in a narrow window. While a marking or comment tool is active it takes priority over links. Press **Esc** to return to reading.
+
+For web links, check the destination before choosing **Open in browser**. Markup supports HTTP and HTTPS. Links that launch programs or open local files are unavailable.
+
+### Organize bookmarks
+
+Open **Bookmarks** with **Ctrl+Shift+B**. Your personal bookmarks are separate from the PDF’s outline. Existing bookmarks start at the top level.
+
+1. Choose **Select bookmarks** (the checklist). Check the first bookmark and **Shift**-click another to select a range. You can also search by title or note and choose **Select visible**.
+2. Choose **New heading** to group the selection, or use **Move to…** to pick an existing heading or the top level. For one entry, drag it onto a heading or choose **⋯ → Edit bookmark → Under heading**.
+3. Open a heading’s **⋯** menu for **New subheading**, **Add bookmark here** or **Edit heading**. You can move a heading with all its contents. **Remove heading only** moves its contents up one level.
+
+Click a heading to collapse or expand it. The number beside it includes bookmarks in subheadings. Search finds bookmarks even when a heading is closed. Clearing the search restores the previous view. Markup saves your grouping and which headings are open.
 
 To style a bookmark title, open its **⋯** menu on the left. Choose a color, **Bold**, **Italic** or both. Choose **Edit bookmark** for a custom color. In the title field, **Ctrl+B** and **Ctrl+I** toggle bold and italic. The first swatch restores the default color. Formatting applies to the title only.
 
@@ -55,7 +73,7 @@ To style a bookmark title, open its **⋯** menu on the left. Choose a color, **
 - Open **Text marks** with **Ctrl+Shift+H**. Filter by style or color, search the marked passages and select an entry to jump to it. Its **⋯** menu has the same controls as clicking the mark on the page.
 - Press **Ctrl+F** to find a word or phrase. Toggle case sensitivity or whole words in the search bar. Press **Ctrl+Enter** to select the current match. You can then copy it with **Ctrl+C**, bookmark it with **Ctrl+B** or use a [keyboard shortcut](#keyboard-shortcuts) to mark it.
 - Press **Ctrl+B** to bookmark your reading position. Select a passage first to bookmark that passage and use its text as a suggested title. Add a note if you like. Drag bookmarks to change their order, or use the move buttons.
-- Press **Ctrl+E** to export bookmarks in navigation order, bookmark notes, text marks and comments to Markdown. Markdown preserves title emphasis and lists marked passages by page with their style and color.
+- Press **Ctrl+E** to export bookmarks in navigation order, bookmark notes, text marks and comments to Markdown. Markdown preserves the heading structure and title emphasis and lists marked passages by page with their style and color.
 - Use **More options** to auto-hide the toolbar. Move the pointer just below the tabs to reveal it or press **Ctrl+Shift+T** to pin it again.
 
 ## Save an annotated PDF
@@ -65,7 +83,7 @@ To style a bookmark title, open its **⋯** menu on the left. Choose a color, **
 3. If you also want to share bookmark notes, select **Add bookmark notes as comments**. Each note appears as a comment near the right edge of the bookmarked page. On scans you can also select **Include recognized text** for pages you have already processed. Both extras start unchecked.
 4. Choose **Save a copy…** and pick a new file name. The suggested name ends in ` - annotated.pdf`. Send that file to your recipient.
 
-Recipients can open comment pins or use the Comments panel in a PDF reader. The Bookmarks or Outline panel lists your bookmarks after any existing chapters. The copy includes title colors, bold and italic. Some preview apps hide comments or ignore bookmark formatting. Try a reader with annotation support if a preview omits them.
+Recipients can open comment pins or use the Comments panel in a PDF reader. The Bookmarks or Outline panel lists your bookmarks after any existing chapters. The copy includes nested headings, title colors, bold and italic. Some preview apps hide comments or ignore bookmark formatting. Try a reader with annotation support if a preview omits them.
 
 Review the copy before sharing. It keeps the source PDF’s existing annotations and bookmarks. People can read marked passages and comments, and may be able to edit or remove them. Text marks cannot redact text. Use an unsigned, unencrypted PDF.
 
@@ -104,6 +122,7 @@ Use Command in place of Ctrl on macOS where the operating system permits.
 | Highlight selection, or toggle highlight mode with no selection | Ctrl+H |
 | Underline selection, or toggle underline mode with no selection | Ctrl+U |
 | Strike through selection, or toggle strikethrough mode with no selection | Ctrl+Shift+X |
+| Go back or forward | Alt+← or Alt+→ |
 | Add a bookmark | Ctrl+B |
 | Add a comment | Ctrl+M |
 | Save a comment | Ctrl+Enter |

@@ -4,6 +4,7 @@ import { TextLayer, type PDFPageProxy, type RenderTask } from 'pdfjs-dist'
 import { useDocumentStore } from '../../stores/documentStore'
 import { pageRaster } from './pageRaster'
 import SearchHighlight from './SearchHighlight'
+import PDFLinks from './PDFLinks'
 import HighlightOverlay from './HighlightOverlay'
 import CommentOverlay from './CommentOverlay'
 import '../../styles/textLayer.css'
@@ -160,6 +161,7 @@ function PDFPage({ pageNumber, scale }: PDFPageProps) {
       <div ref={textLayerRef} className="textLayer" data-recognized={recognized}
         style={{ '--total-scale-factor': scale * (page?.userUnit ?? 1) } as CSSProperties}
       />
+      {page && <PDFLinks page={page} scale={scale} />}
       <HighlightOverlay pageNumber={pageNumber} scale={scale} />
       <CommentOverlay pageNumber={pageNumber} scale={scale} />
       {layer && textLayerRef.current && (

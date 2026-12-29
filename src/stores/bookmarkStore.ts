@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { moveBranches, orderedBookmarks, removeEntry } from '../lib/bookmarkTree'
 import type { CSSProperties } from 'react'
 import type { Bookmark, BookmarkStore, BookmarkStyle } from '../types'
 
@@ -18,6 +19,7 @@ function indexBookmarks(data: Bookmark[]) {
   data.forEach((bookmark, order) => {
     const { id, pageNum } = bookmark
     bookmarks.set(id, { ...bookmark, order })
+    if (bookmark.kind === 'heading') return
     bookmarksByPage.set(pageNum, [...bookmarksByPage.get(pageNum) || [], id])
   })
   return { bookmarks, bookmarksByPage }
@@ -27,29 +29,53 @@ export const useBookmarkStore = create<BookmarkStore>((set, get) => ({
   ...indexBookmarks([]),
   isDirty: false,
 
-  addBookmark: data => {
+  addBookmark: (data, groupIds) => {
     const bookmark = {
       ...data, id: crypto.randomUUID(), order: get().bookmarks.size, timestamp: Date.now(),
     }
-    set({ ...indexBookmarks([...get().bookmarks.values(), bookmark]), isDirty: true })
+    const items = [...get().bookmarks.values(), bookmark]
+    const next = bookmark.parentId ? moveBranches(items, [bookmark.id], bookmark.parentId) : items
+    const grouped = bookmark.kind === 'heading' && groupIds?.length
+      ? moveBranches(next, groupIds, bookmark.id) : next
+    set({ ...indexBookmarks(grouped), isDirty: true })
   },
 
   removeBookmark: id => {
-    const data = [...get().bookmarks.values()].filter(b => b.id !== id)
+    const data = removeEntry([...get().bookmarks.values()], id)
     set({ ...indexBookmarks(data), isDirty: true })
   },
 
   updateBookmark: (id, updates) => {
-    const data = [...get().bookmarks.values()].map(b => b.id === id ? { ...b, ...updates } : b)
+    const { bookmarks } = get()
+    const current = bookmarks.get(id)
+    if (!current) return
+    let items = [...bookmarks.values()]
+    if ('parentId' in updates && current.parentId !== updates.parentId) {
+      const moved = moveBranches(items, [id], updates.parentId)
+      if (moved === items) return
+      items = moved
+    }
+    // Opening a heading from a search result also reveals its path.
+    const reveal = new Set<string>()
+    if (updates.collapsed === false) {
+      for (let parent = current.parentId; parent; parent = bookmarks.get(parent)?.parentId) reveal.add(parent)
+    }
+    const data = items.map(b => b.id === id ? { ...b, ...updates } :
+      b.collapsed && reveal.has(b.id) ? { ...b, collapsed: false } : b)
     set({ ...indexBookmarks(data), isDirty: true })
   },
 
-  reorderBookmarks: ids => {
-    const { bookmarks } = get()
-    if (new Set(ids).size !== bookmarks.size || ids.length !== bookmarks.size || !ids.every(id => bookmarks.has(id))) return
-    set({ ...indexBookmarks(ids.map(id => bookmarks.get(id)!)), isDirty: true })
+  moveBookmarks: (ids, parentId, beforeId) => {
+    const items = [...get().bookmarks.values()]
+    const next = moveBranches(items, ids, parentId, beforeId)
+    if (next !== items) set({ ...indexBookmarks(next), isDirty: true })
   },
 
-  replaceBookmarks: data => set({ ...indexBookmarks(data.sort((a, b) => a.order - b.order)), isDirty: false }),
+  collapseAll: collapsed => {
+    const items = [...get().bookmarks.values()].map(item => item.kind === 'heading' ? { ...item, collapsed } : item)
+    set({ ...indexBookmarks(items), isDirty: true })
+  },
+
+  replaceBookmarks: data => set({ ...indexBookmarks(orderedBookmarks(data)), isDirty: false }),
   getBookmarksForPage: page => (get().bookmarksByPage.get(page) || []).map(id => get().bookmarks.get(id)!),
 }))

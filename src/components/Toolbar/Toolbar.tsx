@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import {
-  Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, Info, SunMoon,
+  ArrowLeft, ArrowRight, Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, Info, SunMoon,
   FolderOpen, GalleryVertical, Keyboard, MessageSquarePlus, Minus, PanelLeft, PanelRight, PanelTop, RefreshCw,
   Plus, Search, X, FileDown, FilePenLine, ScanText, Undo2, Redo2, FileSearch, SquareArrowOutUpRight, AppWindow, Columns2,
 } from 'lucide-react'
@@ -93,7 +93,9 @@ export default function Toolbar() {
   const currentPage = useViewStore(s => s.currentPage)
   const zoom = useViewStore(s => s.zoom)
   const viewMode = useViewStore(s => s.viewMode)
-  const { nextPage, previousPage, setZoom, setViewMode } = useViewStore.getState()
+  const canGoBack = useViewStore(s => s.backStack.length > 0)
+  const canGoForward = useViewStore(s => s.forwardStack.length > 0)
+  const { nextPage, previousPage, setZoom, setViewMode, goBack, goForward } = useViewStore.getState()
   const { canUndo, canRedo } = useHistory()
   const taskLabel = usePdfTask(s => s.task?.label)
   const ui = useUIStore()
@@ -144,6 +146,8 @@ export default function Toolbar() {
       className={`${toolbarVisible ? 'relative' : 'absolute inset-x-0 top-0 animate-fade-in'} reader-toolbar z-[45] bg-surface h-[54px] flex shrink-0 items-center px-1 md:px-3 md:gap-1 border-b border-edge shadow-toolbar`}>
       <Tool label="Toggle navigation" aria-expanded={panels.navigation} shortcut={'\\'} onClick={() => togglePanel('navigation')}><PanelLeft /></Tool>
       <Tool label="Open PDF" shortcut="O" onClick={chooseDocument}><FolderOpen /></Tool>
+      <Tool label="Go back" title="Go back (Alt+←)" className="tool hidden lg:inline-flex" disabled={!canGoBack} onClick={goBack}><ArrowLeft /></Tool>
+      <Tool label="Go forward" title="Go forward (Alt+→)" className="tool hidden lg:inline-flex" disabled={!canGoForward} onClick={goForward}><ArrowRight /></Tool>
       <div className="flex-1 min-w-0">
         {(isDirty || bookmarkDirty || commentDirty) && <span className="max-md:sr-only ml-2 text-xs text-gray-500" role="status">{saveError ? 'Unsaved' : 'Saving…'}</span>}
       </div>
@@ -224,7 +228,7 @@ export default function Toolbar() {
       </div>
       <Tool label="Add a comment" shortcut="M" aria-pressed={tool === 'comment'}
         onMouseDown={e => e.preventDefault()} onClick={() => startComment()}><MessageSquarePlus /></Tool>
-      <Tool label="Add bookmark" shortcut="B" onClick={newBookmark} onMouseDown={e => e.preventDefault()}>
+      <Tool label="Add bookmark" shortcut="B" onClick={() => newBookmark()} onMouseDown={e => e.preventDefault()}>
         <Bookmark className={marked ? 'fill-current text-marker' : ''} />
       </Tool>
       <Tool label="Find in document" shortcut="F" aria-pressed={isActive} onClick={openSearch}><Search /></Tool>
@@ -232,6 +236,8 @@ export default function Toolbar() {
       <div className="relative" data-popover="more">
         <Tool label="More options" aria-expanded={menu === 'more'} onClick={() => toggle('more')}><Ellipsis /></Tool>
         {menu === 'more' && <div className="popover top-full mt-2 right-0 w-72 max-h-[calc(100vh-7rem)] overflow-y-auto" onClick={close}>
+          <button className="menu-item lg:hidden" aria-label="Go back" disabled={!canGoBack} onClick={goBack}><ArrowLeft />Go back<kbd className="ml-auto">Alt+←</kbd></button>
+          <button className="menu-item lg:hidden" aria-label="Go forward" disabled={!canGoForward} onClick={goForward}><ArrowRight />Go forward<kbd className="ml-auto">Alt+→</kbd></button>
           <button className="menu-item" onClick={duplicateWindow}><SquareArrowOutUpRight />Open in new window<kbd className="ml-auto">{modifier}+Shift+N</kbd></button>
           <button className="menu-item" onClick={viewSideBySide}><Columns2 />View side by side</button>
           {multipleTabs && <button className="menu-item" onClick={moveTabToWindow}><AppWindow />Move tab to new window</button>}

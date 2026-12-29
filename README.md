@@ -36,7 +36,8 @@ The first run may download Electron. Drag a PDF into the window or press **Ctrl+
 - Use **Ctrl+F** to find text, **Ctrl+Enter** to select a result and **Ctrl+B** to bookmark the passage.
 - Select text to highlight (**Ctrl+H**), underline (**Ctrl+U**) or strike through (**Ctrl+Shift+X**). Click a mark to change its style or color.
 - Press **Ctrl+M** and click on the page to pin a comment, or select a passage first. Press **Ctrl+Enter** to save.
-- Navigate pages and bookmarks on the left. Use a bookmark’s **⋯** menu to change the title color, bold or italic. Browse **Text marks** and **Comments** on the right.
+- Open **Outline** on the left to search the PDF’s chapters. Follow embedded links and press **Alt+←** to jump back. Web links ask for confirmation.
+- [Group bookmarks under collapsible headings](docs/reader.md#organize-bookmarks). Select several to move them together. Use **⋯** to change a title’s color, bold or italic. Browse **Text marks** and **Comments** on the right.
 - Press **Ctrl+Shift+S** to [save an annotated PDF](docs/reader.md#save-an-annotated-pdf) with the text marks, comments and bookmarks you choose. You can include bookmark notes and recognized text. The original stays unchanged.
 - Press **Ctrl+E** to export text marks, comments, bookmarks and notes as Markdown.
 - Choose **⋯ → Save searchable PDF** to make a copy with selectable text. Markup reuses previous OCR and can recognize any remaining scans. Check names, numbers and quotations against the original.

@@ -34,6 +34,9 @@ export interface BookmarkStyle {
 
 export interface BookmarkRecord extends BookmarkStyle {
   id: string
+  kind?: 'heading'
+  parentId?: string
+  collapsed?: boolean
   pageNum: number
   fraction?: number
   title: string
@@ -90,6 +93,7 @@ export interface ElectronAPI {
   setAppearance(appearance: Appearance): Promise<void>
   checkForUpdates(): Promise<UpdateResult>
   openReleases(): Promise<void>
+  openExternalLink(url: string): Promise<void>
   newTab(): Promise<void>
   selectTab(id: number): Promise<void>
   closeTab(id: number): Promise<void>

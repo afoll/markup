@@ -6,6 +6,7 @@ import path from 'node:path'
 import { Library, readAppearance } from '../db/database'
 import type { AnnotationChanges, Annotations, Appearance, ReadingPosition, UpdateResult } from '../api'
 import { checkForUpdates } from './updates'
+import { webLink } from './webLink'
 import { MAX_PDF_BYTES, writeMarkdown, writePdfCopy } from './exportFile'
 import { activate, applyAppearance, configureWindows, fromApp, ReaderWindow, siblings, type ReaderTab } from './windows'
 import { openLibrary, saveAnnotations } from './annotations'
@@ -150,14 +151,25 @@ function registerHandlers() {
     return result
   })
   handle('get-preferences', () => db().getPreferences())
-  // Multiple tabs can ask at once. Never accept a URL from a document,
-  // renderer or release payload, even when opening the user's browser.
+  // Multiple tabs can check at once. Both update URLs are fixed by Markup.
   handle('check-for-updates', () => {
     checking ??= checkForUpdates(app.getVersion(), (url, init) => net.fetch(url, init))
       .finally(() => { checking = undefined })
     return checking
   })
   handle('open-releases', () => shell.openExternal('https://github.com/afoll/markup/releases/latest'))
+  handle('open-external-link', async (tab, url: string) => {
+    const target = webLink(url)
+    const document = tab.fingerprint
+    if (!tab.file || !document || !target) throw new Error('Only web links are supported.')
+    const { response } = await dialog.showMessageBox(tab.owner.native, {
+      type: 'question', title: 'Open web link?', message: `Open ${target.host} in your browser?`,
+      detail: target.href, buttons: ['Cancel', 'Open in browser'], defaultId: 0, cancelId: 0, noLink: true,
+    })
+    if (response === 1 && !tab.contents.isDestroyed() && tab.fingerprint === document) {
+      await shell.openExternal(target.href)
+    }
+  })
   handle('set-appearance', (_tab, value: Appearance) => {
     appearance = db().saveAppearance(value)
     applyAppearance(appearance)

@@ -32,6 +32,11 @@ export function getSelectionPosition(): ViewStore['position'] | null {
   return null
 }
 
+function remember({ position, backStack }: ViewStore, target: ViewStore['position'], rect = false) {
+  if (!rect && position.page === target.page && position.fraction === target.fraction) return {}
+  return { backStack: [...backStack.slice(-99), position], forwardStack: [] }
+}
+
 export const useViewStore = create<ViewStore>((set, get) => ({
   currentPage: 1,
   position: { page: 1, fraction: 0 },
@@ -39,6 +44,24 @@ export const useViewStore = create<ViewStore>((set, get) => ({
   zoomMode: 'fit-width',
   viewMode: 'continuous',
   navigation: { page: 1 },
+  backStack: [],
+  forwardStack: [],
+  goBack: () => {
+    const { position, backStack, forwardStack } = get()
+    const target = backStack.at(-1)
+    if (target) set({
+      currentPage: target.page, position: target, navigation: target,
+      backStack: backStack.slice(0, -1), forwardStack: [...forwardStack, position],
+    })
+  },
+  goForward: () => {
+    const { position, backStack, forwardStack } = get()
+    const target = forwardStack.at(-1)
+    if (target) set({
+      currentPage: target.page, position: target, navigation: target,
+      backStack: [...backStack, position], forwardStack: forwardStack.slice(0, -1),
+    })
+  },
 
   // Navigation requests are distinct from passive scroll tracking. Publish
   // the destination immediately, before PDF.js measures an unvisited page.
@@ -46,12 +69,13 @@ export const useViewStore = create<ViewStore>((set, get) => ({
     if (!Number.isFinite(pageNumber)) return
     const page = clampPage(pageNumber)
     const position = { page, fraction: Number.isFinite(fraction) ? Math.max(0, Math.min(fraction, 1)) : 0 }
-    set({ currentPage: page, position, navigation: position })
+    set({ ...remember(get(), position), currentPage: page, position, navigation: position })
   },
   goToRect: (pageNumber, rect) => {
     if (!Number.isFinite(pageNumber)) return
     const page = clampPage(pageNumber)
-    set({ currentPage: page, position: { page, fraction: 0 }, navigation: { page, rect } })
+    const position = { page, fraction: 0 }
+    set({ ...remember(get(), position, !!rect), currentPage: page, position, navigation: { page, rect } })
   },
   setPage: page => get().goToPosition(page, 0),
 

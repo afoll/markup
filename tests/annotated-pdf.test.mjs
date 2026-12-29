@@ -194,6 +194,42 @@ test('existing nested outlines, shared link arrays, form fields and native text 
   assert.equal(await pdf.getPageIndex(links[0].dest[0]), 1)
 })
 
+test('bookmark headings retain order, destinations and expansion state in a PDF outline', async t => {
+  const doc = await PDFDocument.create()
+  doc.addPage()
+  doc.addPage()
+  const heading = { kind: 'heading', pageNum: 99, bold: true }
+  const bookmarks = [
+    { ...heading, id: 'a', title: 'Part A' },
+    { ...bookmark, parentId: 'a', title: 'Start' },
+    { ...heading, id: 'b', parentId: 'a', title: 'Notes', collapsed: true },
+    { ...heading, id: 'c', parentId: 'b', title: 'Section' },
+    { ...bookmark, parentId: 'c', pageNum: 2 },
+    { ...heading, id: 'd', parentId: 'a', title: 'Empty' },
+    { ...bookmark, title: 'End' },
+  ].map((mark, order) => ({ ...mark, order })).reverse()
+  const pdf = await copy(t, await doc.save(), { bookmarks })
+  const outline = await pdf.getOutline()
+  assert.deepEqual(outline.map(item => item.title), ['Part A', 'End'])
+  const [part] = outline
+  assert.ok(!part.dest)
+  assert.ok(part.bold)
+  assert.equal(part.count, 3)
+  assert.deepEqual(part.items.map(item => item.title), ['Start', 'Notes', 'Empty'])
+  const [start, notes, emptyHeading] = part.items
+  assert.equal(await pdf.getPageIndex(start.dest[0]), 0)
+  assert.equal(notes.count, -2)
+  const [section] = notes.items
+  assert.equal(section.count, 1)
+  assert.equal(section.items[0].title, bookmark.title)
+  assert.equal(await pdf.getPageIndex(section.items[0].dest[0]), 1)
+  assert.ok(!emptyHeading.dest)
+  assert.deepEqual(emptyHeading.items, [])
+  const saved = await PDFDocument.load(await pdf.getData())
+  const root = saved.catalog.lookup(PDFName.of('Outlines'))
+  assert.equal(root.lookup(PDFName.of('Count')).asNumber(), 5)
+})
+
 test('bookmark notes stay private by default and can be shared as margin comments alongside OCR', async t => {
   const doc = await PDFDocument.create()
   doc.addPage([300, 400])

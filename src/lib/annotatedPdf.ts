@@ -87,29 +87,45 @@ function appendBookmarks(pdf: PDFDocument, bookmarks: PdfAnnotations['bookmarks'
   const root = existing ?? context.obj({ Type: 'Outlines' })
   const parent = context.getObjectRef(root) ?? context.register(root)
   catalog.set(name('Outlines'), parent)
-  let previous = root.get(name('Last'))
-  if (root.has(name('First')) !== !!previous || (previous && !(previous instanceof PDFRef))) {
+  const last = root.get(name('Last'))
+  if (root.has(name('First')) !== !!last || (last && !(last instanceof PDFRef))) {
     throw Error('This PDF has an invalid bookmark list. Export without bookmarks or use a repaired copy.')
   }
   const pages = pdf.getPages()
   const count = root.lookupMaybe(name('Count'), PDFNumber)?.asNumber() ?? 0
+  type Branch = { dict: PDFDict, ref: PDFRef, count: number }
+  const top: Branch = { dict: root, ref: parent, count: Math.max(0, count) }
+  const headings = new Map<string, Branch & { parent: Branch, collapsed?: boolean }>()
   for (const mark of bookmarks) {
-    const page = pages[mark.pageNum - 1]
+    const branch = mark.parentId ? headings.get(mark.parentId) : top
+    if (!branch) throw Error('A bookmark is missing its heading.')
     const item = context.obj({
-      Title: unicode(mark.title), Parent: parent,
-      Dest: [page.ref, 'XYZ', ...mark.point, null],
+      Title: unicode(mark.title), Parent: branch.ref,
+      Dest: mark.kind === 'heading' ? undefined : [pages[mark.pageNum - 1].ref, 'XYZ', ...mark.point, null],
       F: (mark.italic ? 1 : 0) | (mark.bold ? 2 : 0),
       C: mark.color ? rgb(mark.color) : undefined,
     })
     const ref = context.register(item)
+    const previous = branch.dict.get(name('Last'))
     if (previous) {
       context.lookup(previous, PDFDict).set(name('Next'), ref)
       item.set(name('Prev'), previous)
-    } else root.set(name('First'), ref)
-    previous = ref
+    } else branch.dict.set(name('First'), ref)
+    branch.dict.set(name('Last'), ref)
+    branch.count++
+    if (mark.kind === 'heading') {
+      if (headings.has(mark.id)) throw Error('Duplicate bookmark heading.')
+      headings.set(mark.id, { dict: item, ref, count: 0, parent: branch, collapsed: mark.collapsed })
+    }
   }
-  root.set(name('Last'), previous!)
-  root.set(name('Count'), PDFNumber.of(Math.max(0, count) + bookmarks.length))
+  // PDF Count is the number of visible descendants if opened, negated
+  // for closed headings. Process children before their parents.
+  for (const branch of [...headings.values()].reverse()) {
+    if (!branch.count) continue
+    branch.dict.set(name('Count'), PDFNumber.of(branch.collapsed ? -branch.count : branch.count))
+    if (!branch.collapsed) branch.parent.count += branch.count
+  }
+  root.set(name('Count'), PDFNumber.of(top.count))
 }
 
 export function addAnnotations(pdf: PDFDocument, data: PdfAnnotations) {
