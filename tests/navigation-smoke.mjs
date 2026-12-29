@@ -74,10 +74,40 @@ async function checkOutlineAndLinks(app, page) {
   await nested.click()
   await waitPage(3)
   await page.screenshot({ path: 'dist/screens/outline.png', scale: 'css' })
-  await button('Go back').click()
-  await waitPage(2)
-  await button('Go forward').click()
-  await waitPage(3)
+  // A small desktop (including Windows CI) may already have the compact
+  // toolbar. Exercise the overflow menu even on larger development screens.
+  const checkHistory = async compact => {
+    if (compact) await button('More options').click()
+    await button('Go back').click()
+    await waitPage(2)
+    if (compact) await button('More options').click()
+    await button('Go forward').click()
+    await waitPage(3)
+  }
+  if (await page.evaluate(() => globalThis.innerWidth < 1024)) {
+    await checkHistory(true)
+  } else {
+    await checkHistory(false)
+    const before = await sheet(3).boundingBox()
+    const original = await app.evaluate(({ BaseWindow }) => {
+      const win = BaseWindow.getAllWindows()[0]
+      const bounds = win.getBounds()
+      win.setBounds({ ...bounds, width: 820 })
+      return bounds
+    })
+    try {
+      await page.waitForFunction(() => globalThis.innerWidth < 1024)
+      assert.equal(await button('Go back').isVisible(), false)
+      await checkHistory(true)
+    } finally {
+      await app.evaluate(({ BaseWindow }, bounds) => BaseWindow.getAllWindows()[0].setBounds(bounds), original)
+    }
+    // Let the fitted page settle before clicking the link after a resize.
+    await page.waitForFunction(({ width, y }) => {
+      const box = globalThis.document.querySelector('.pdf-page-container[data-page="3"]')?.getBoundingClientRect()
+      return box && Math.abs(box.width - width) < 1 && Math.abs(box.y - y) < 1
+    }, before)
+  }
 
   // Stub the OS boundaries before following either link. Cancel the first
   // browser prompt and accept the second. No browser or network is used.

@@ -64,7 +64,11 @@ export async function checkBookmarkGroups(page, restart) {
   await button('Endnotes').click()
   assert.equal(await count(), 144)
   await button('Endnotes').click()
-  await page.getByRole('article').filter({ has: note('150') }).getByLabel('Bookmark options').click()
+  // Bring the entire entry into view first. A click that also auto-scrolls
+  // the list can deliver its scroll event after opening the menu, closing it.
+  const moved = page.getByRole('article').filter({ has: note('150') })
+  await moved.scrollIntoViewIfNeeded()
+  await moved.getByLabel('Bookmark options').click()
   await button('Edit bookmark').click()
   const parent = page.getByLabel('Under heading')
   assert.equal(await parent.evaluate(el => el.selectedOptions[0].text), 'Research › Endnotes')
