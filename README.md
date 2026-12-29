@@ -29,10 +29,10 @@ The first run may download Electron. Drag a PDF into the window or press **Ctrl+
 
 ## Reading and annotation
 
-- Choose **⋯ → Appearance** for Light, Dark or System. In dark mode you can keep PDF pages in their original colors while the surrounding controls stay dark.
+- Choose **⋯ → Appearance** for Light, Dark or System. Pick **Sepia** for warm paper in any theme or **Original** to keep photos and charts in their original colors.
 - Open several PDFs with **Ctrl+O** or drag them into the reader. Use **Ctrl+Tab** to switch tabs without losing your place.
 - Choose **⋯ → View side by side** to see two parts of the same PDF. Each window scrolls and zooms independently. Both share annotations and bookmarks.
-- Switch between continuous scrolling, single pages and two-page spreads. Only nearby pages and thumbnails are rendered.
+- Under **Layout**, choose **Single page** or **Two pages**. Toggle **Continuous scrolling** to scroll through the document or turn one page or spread at a time.
 - Use **Ctrl+F** to find text, **Ctrl+Enter** to select a result and **Ctrl+B** to bookmark the passage.
 - Select text to highlight (**Ctrl+H**), underline (**Ctrl+U**) or strike through (**Ctrl+Shift+X**). Click a mark to change its style or color.
 - Press **Ctrl+M** and click on the page to pin a comment, or select a passage first. Press **Ctrl+Enter** to save.
@@ -60,4 +60,4 @@ Local Windows builds go to `release/<version>/` and are unsigned by default. See
 
 ## License
 
-Markup is available under the [MIT license](LICENSE). Open **About Markup** on the start screen or in the reader’s **⋯** menu to check the version and browse third-party notices offline. The Windows installation folder also contains `THIRD-PARTY-NOTICES.txt` and the Electron and Chromium licenses.
+Markup is available under the [MIT license](LICENSE). Open **About Markup** on the start screen or in the reader’s **⋯** menu to see the version and browse third-party notices offline. Choose **Check for updates** to compare your version with the latest GitHub release. Downloads and installation are manual. The Windows installation folder also contains `THIRD-PARTY-NOTICES.txt` and the Electron and Chromium licenses.

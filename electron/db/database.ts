@@ -73,10 +73,17 @@ function validateBatch(batch: Batch) {
   check(batch.comments, validateComment)
 }
 
-export function isAppearance(value: unknown): value is Appearance {
-  return !!value && typeof value === 'object' && !Array.isArray(value) && 'theme' in value && 'darkPages' in value &&
-    (value.theme === 'light' || value.theme === 'dark' || value.theme === 'system') &&
-    typeof value.darkPages === 'boolean'
+export function readAppearance(value: unknown): Appearance | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !('theme' in value)) return
+  const { theme } = value
+  if (theme !== 'light' && theme !== 'dark' && theme !== 'system') return
+  if ('pageColor' in value) {
+    const { pageColor } = value
+    if (pageColor === 'auto' || pageColor === 'original' || pageColor === 'sepia') return { theme, pageColor }
+  } else if ('darkPages' in value && typeof value.darkPages === 'boolean') {
+    // Versions through 1.7.2 only offered a switch for dark mode.
+    return { theme, pageColor: value.darkPages ? 'auto' : 'original' }
+  }
 }
 
 // Appearance has its own handler, since it must also update the native theme.
@@ -87,7 +94,7 @@ function validPreference(key: string, value: unknown) {
     case 'sidebarTab': return value === 'thumbnails' || value === 'bookmarks'
     case 'annotationsTab': return value === 'highlights' || value === 'comments'
     case 'activePanel': return value === 'navigation' || value === 'annotations'
-    case 'viewMode': return value === 'continuous' || value === 'single' || value === 'two-page'
+    case 'viewMode': return value === 'continuous' || value === 'single' || value === 'two-page' || value === 'two-page-continuous'
     case 'zoomMode': return value === 'custom' || value === 'fit-width' || value === 'fit-page' || value === 'fit-height'
     case 'zoom': return typeof value === 'number' && value >= 25 && value <= 500
     case 'color': return typeof value === 'string' && colors.includes(value)
@@ -441,8 +448,8 @@ export class Library {
   }
 
   saveAppearance(value: Appearance) {
-    if (!isAppearance(value)) throw Error('Invalid appearance settings.')
-    const appearance = { theme: value.theme, darkPages: value.darkPages }
+    const appearance = readAppearance(value)
+    if (!appearance) throw Error('Invalid appearance settings.')
     this.writePreferences({ appearance })
     return appearance
   }

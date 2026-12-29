@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { pageIndexAt, pageLayout, positionAt, restorePosition, visiblePages } from '../src/components/PDFViewer/pageLayout.ts'
+import { pageIndexAt, pageInView, pageLayout, positionAt, restorePosition, visiblePages } from '../src/components/PDFViewer/pageLayout.ts'
 
 const portrait = { width: 600, height: 800 }
 const landscape = { width: 800, height: 600 }
@@ -52,6 +52,55 @@ test('a spread fits both pages together and keeps the last odd page on the left'
   assert.equal(left.scale, right.scale)
   const last = pageLayout({ ...spread, count: 1 })
   assert.deepEqual(last.pages, [left])
+})
+
+test('continuous spreads render whole buffered pairs, including at a long jump and an odd last page', () => {
+  const layout = pageLayout({ ...settings, mode: 'two-page-continuous', count: 501 })
+  const pageNumbers = top => visiblePages(layout, top).map(box => box.pageNumber)
+  assert.deepEqual(pageNumbers(0), [1, 2, 3, 4])
+  assert.deepEqual(pageNumbers(layout.pages[250].top + 100), [249, 250, 251, 252, 253, 254, 255, 256])
+  assert.deepEqual(pageNumbers(layout.height - layout.viewport.height), [499, 500, 501])
+  assert.equal(layout.pages[500].left, layout.pages[0].left)
+  assert.equal(pageInView(layout, layout.height - layout.viewport.height, 200, 500), 501)
+})
+
+test('continuous spreads share a scale, align top edges and clear the taller page in each row', () => {
+  const dimensions = new Map([[1, landscape], [2, portrait], [3, portrait], [4, landscape]])
+  const layout = pageLayout({ ...settings, mode: 'two-page-continuous', zoomMode: 'fit-width', dimensions })
+  const [a, b, c, d] = layout.pages
+  assert.equal(a.scale, b.scale)
+  assert.equal(a.top, b.top)
+  assert.equal(c.top, d.top)
+  assert.ok(c.top > b.top + b.height)
+  assert.ok(Math.abs(a.left - layout.margin) < 0.001)
+  assert.ok(Math.abs(b.left + b.width + layout.margin - layout.width) < 0.001)
+  assert.equal(pageInView(layout, 0, 0, 2), 2)
+  assert.equal(pageInView(layout, c.top, 0, 2), 3)
+  assert.equal(pageInView(layout, c.top, 0, 4), 4)
+})
+
+test('panning, resizing, zooming and toggling continuous scrolling preserve the right-hand reading line', () => {
+  const spread = { ...settings, mode: 'two-page-continuous' }
+  const layout = pageLayout(spread)
+  const pair = pageLayout({ ...settings, mode: 'two-page', first: 17, count: 2 })
+  const zoomed = pageLayout({ ...spread, zoom: 150 })
+  const page = layout.pages[17]
+  const top = page.top + 200
+  const left = layout.width - layout.viewport.width
+  assert.equal(pageInView(layout, top, left, 17), 18)
+  assert.equal(pageInView(layout, top, 0, 18), 17)
+  const position = positionAt(layout, top, 18)
+  assert.deepEqual(position, { page: 18, fraction: 0.25 })
+  const previous = { layout, navigation: position, position, left, top }
+  const pointer = { x: 750, y: 150 }
+  const pinch = restorePosition(previous, zoomed, position, 18, pointer)
+  assert.equal(pinch.left + pointer.x - zoomed.pages[17].left, (left + pointer.x - page.left) * 1.5)
+  assert.equal(pinch.top + pointer.y - zoomed.pages[17].top, 350 * 1.5)
+  const fixed = restorePosition(previous, pair, position, 18, null)
+  assert.equal(fixed.top, pair.pages[1].top + 200)
+  assert.deepEqual(positionAt(pair, fixed.top, 18), position)
+  const resumed = restorePosition({ ...previous, ...fixed, layout: pair }, layout, position, 18, null)
+  assert.equal(resumed.top, top)
 })
 
 test('navigating within a page centers the requested PDF rect, including on a repeated jump', () => {

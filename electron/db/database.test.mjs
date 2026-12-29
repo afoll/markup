@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, toNamespacedPath } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { Library } from './database.ts'
+import { Library, readAppearance } from './database.ts'
 import { openLibrary, saveAnnotations } from '../main/annotations.ts'
 import { writeMarkdown, writePdfCopy } from '../main/exportFile.ts'
 import { makePDF } from '../../tests/long-document.mjs'
@@ -86,14 +86,28 @@ test('reads the original SQLite schema and saves edits across restarts', t => {
   }
 })
 
+test('page colors preserve old dark mode choices and can be set independently of the theme', t => {
+  const db = new Library(':memory:')
+  t.after(() => db.close())
+  for (const theme of ['light', 'dark', 'system']) {
+    assert.deepEqual(readAppearance({ theme, darkPages: true }), { theme, pageColor: 'auto' })
+    assert.deepEqual(readAppearance({ theme, darkPages: false }), { theme, pageColor: 'original' })
+    for (const pageColor of ['auto', 'original', 'sepia']) {
+      db.saveAppearance({ theme, pageColor })
+      assert.deepEqual(readAppearance(db.getPreferences().appearance), { theme, pageColor })
+    }
+  }
+})
+
 test('preferences reject unknown keys and invalid values without writing partial changes', t => {
   const db = new Library(':memory:')
   t.after(() => db.close())
-  const appearance = { theme: 'system', darkPages: true }
+  const appearance = { theme: 'system', pageColor: 'sepia' }
   db.saveAppearance(appearance)
-  db.savePreferences({ sidebarWidth: 225, annotationsWidth: 440, zoomMode: 'custom', zoom: 125 })
+  db.savePreferences({ sidebarWidth: 225, annotationsWidth: 440, zoomMode: 'custom', zoom: 125, viewMode: 'two-page-continuous' })
   const before = db.getPreferences()
   assert.deepEqual(before.appearance, appearance)
+  assert.equal(before.viewMode, 'two-page-continuous')
   for (const bad of [
     null, [], { appearance }, { surprise: 2 }, { sidebarOpen: undefined },
     { toolbarVisible: 1 }, { sidebarWidth: 224 }, { annotationsWidth: 441 }, { annotationsTab: 'bookmarks' },
@@ -101,7 +115,10 @@ test('preferences reject unknown keys and invalid values without writing partial
   ]) {
     assert.throws(() => db.savePreferences(bad && !Array.isArray(bad) ? { zoom: 250, ...bad } : bad), /Invalid reading/)
   }
-  for (const bad of [null, {}, { theme: 'sepia', darkPages: true }, { theme: 'dark', darkPages: 'yes' }]) {
+  for (const bad of [
+    null, {}, { theme: 'sepia', darkPages: true }, { theme: 'dark', darkPages: 'yes' },
+    { theme: 'light', pageColor: 'unknown' }, { theme: 'dark', pageColor: false, darkPages: true },
+  ]) {
     assert.throws(() => db.saveAppearance(bad), /Invalid appearance/)
   }
   assert.deepEqual(db.getPreferences(), before)

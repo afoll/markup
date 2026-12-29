@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { ViewMode } from '../lib/viewModes'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import type { BookmarkRecord as Bookmark, HighlightRecord as Highlight, HighlightColor, PDFRect } from '../../electron/api'
 export type { TextMarkStyle } from '../../electron/api'
@@ -13,7 +14,6 @@ export interface PageDimensions {
 
 // View Types
 export type ZoomMode = 'custom' | 'fit-width' | 'fit-height' | 'fit-page'
-export type ViewMode = 'single' | 'continuous' | 'two-page'
 
 // Search Types
 export interface SearchMatch {

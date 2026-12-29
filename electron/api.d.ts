@@ -74,8 +74,12 @@ export interface ReadingPosition {
 
 export interface Appearance {
   theme: 'light' | 'dark' | 'system'
-  darkPages: boolean
+  pageColor: 'auto' | 'original' | 'sepia'
 }
+
+export type UpdateResult =
+  | { status: 'available' | 'current' | 'ahead', latest: string }
+  | { status: 'failed' | 'limited' }
 
 export interface ElectronAPI {
   openFileDialog(): Promise<void>
@@ -84,6 +88,8 @@ export interface ElectronAPI {
   onTabsChanged(callback: (tabs: WindowTabs) => void): () => void
   onAppearanceChanged(callback: (appearance: Appearance) => void): () => void
   setAppearance(appearance: Appearance): Promise<void>
+  checkForUpdates(): Promise<UpdateResult>
+  openReleases(): Promise<void>
   newTab(): Promise<void>
   selectTab(id: number): Promise<void>
   closeTab(id: number): Promise<void>

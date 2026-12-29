@@ -9,6 +9,7 @@ In private, include the version or commit, operating system, affected workflow, 
 ## Local data
 
 - Markup runs PDF rendering and English OCR on your computer. The release build bundles the workers, fonts and recognition model. Installing dependencies and building from source require downloads.
+- **Check for updates** makes a manual HTTPS request to GitHub’s public releases API. GitHub receives the usual network information, including your IP address. Markup sends no document contents, paths, annotations or account credentials. The release page opens in your browser only when you choose it.
 - The SQLite library holds paths, content fingerprints, text marks, bookmarks, comments, notes, preferences and reading positions in plain text. Clearing the recent list hides entries while leaving their library records intact. Marked passages can include content from password-protected PDFs.
 - Recognized text can be saved in the app profile using IndexedDB. Turn off local saving to keep new results in memory. Password prompts automatically disable the persistent OCR cache for that document. See the [reader guide](docs/reader.md) for clearing saved recognition data.
 - Annotated copies retain the source PDF’s contents, metadata and existing annotations. Shared highlights, underlines and strikethroughs include their selected text. Shared comments include their full text. Bookmark notes and cached OCR are opt-in for this export. Text marks cannot redact information.

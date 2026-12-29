@@ -5,7 +5,8 @@ import { useHighlightStore } from '../../stores/highlightStore'
 import { useUIStore } from '../../stores/uiStore'
 import { useViewStore } from '../../stores/viewStore'
 import FloatingColorPicker from '../FloatingColorPicker/FloatingColorPicker'
-import { pageIndexAt, pageLayout, positionAt, restorePosition, visiblePages, type ScrollState, type Point } from './pageLayout'
+import { viewModes } from '../../lib/viewModes'
+import { pageInView, pageLayout, positionAt, restorePosition, visiblePages, type ScrollState, type Point } from './pageLayout'
 import PDFPage from './PDFPage'
 
 function Reader({ numPages }: { numPages: number }) {
@@ -37,11 +38,37 @@ function Reader({ numPages }: { numPages: number }) {
 
   useEffect(() => {
     const element = containerRef.current!
+    let lastWheel = 0
+    let distance = 0
+    let handled = false
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return
-      event.preventDefault()
-      const { zoom, setZoom } = useViewStore.getState()
       const delta = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1)
+      const view = useViewStore.getState()
+      if (!event.ctrlKey && !event.metaKey) {
+        if (viewModes[view.viewMode].continuous || event.shiftKey || !delta || Math.abs(event.deltaX) > Math.abs(delta)) return
+        // Let a zoomed page pan normally. Require a fresh gesture at the
+        // edge so trackpad momentum cannot turn several pages at once.
+        if (event.timeStamp - lastWheel > 160 || distance * delta < 0) {
+          distance = 0
+          handled = false
+        }
+        lastWheel = event.timeStamp
+        distance += delta
+        const remaining = delta < 0 ? element.scrollTop : element.scrollHeight - element.scrollTop - element.clientHeight
+        if (remaining > 1) {
+          handled = true
+          return
+        }
+        event.preventDefault()
+        if (!handled && Math.abs(distance) >= 32) {
+          handled = true
+          if (delta > 0) view.nextPage()
+          else view.previousPage()
+        }
+        return
+      }
+      event.preventDefault()
+      const { zoom, setZoom } = view
       const next = Math.min(500, Math.max(25, zoom * Math.exp(-delta * 0.003)))
       if (next === zoom) return
       const bounds = element.getBoundingClientRect()
@@ -52,8 +79,10 @@ function Reader({ numPages }: { numPages: number }) {
     return () => element.removeEventListener('wheel', wheel)
   }, [])
 
-  const first = mode === 'continuous' ? 1 : mode === 'single' ? currentPage : Math.ceil(currentPage / 2) * 2 - 1
-  const count = mode === 'continuous' ? numPages : mode === 'single' ? 1 : Math.min(2, numPages - first + 1)
+  const { columns, continuous } = viewModes[mode]
+  const rowStart = currentPage - (currentPage - 1) % columns
+  const first = continuous ? 1 : rowStart
+  const count = continuous ? numPages : Math.min(columns, numPages - first + 1)
   const customZoom = zoomMode === 'custom' ? zoom : 100
   // Restoring scroll and reporting fitted zoom can trigger another render
   // before paint. Equal viewport dimensions must reuse the same layout,
@@ -81,15 +110,14 @@ function Reader({ numPages }: { numPages: number }) {
       // Switching to a single sheet can remove the preceding line's page.
       position = { page: currentPage, fraction: 0 }
     }
-    const measured = layout.mode === 'two-page'
-      ? layout.pages.every(page => dimensions.has(page.pageNumber))
-      : dimensions.has(currentPage)
+    // Only the destination spread needs to finish measuring for a jump.
+    const measured = dimensions.has(rowStart) && (columns === 1 || rowStart === numPages || dimensions.has(rowStart + 1))
     scroll.current = {
       layout, navigation, position, top: scrollTop, left: scrollLeft, pending: jump && !measured,
     }
     if (position !== view.position) useViewStore.setState({ position })
     if (top !== scrollTop) setTop(scrollTop)
-  }, [layout, navigation, currentPage, dimensions, width, height, first, top])
+  }, [layout, navigation, currentPage, dimensions, width, height, first, top, columns, rowStart, numPages])
 
   // Fit modes report their real zoom so the next +/- step starts there.
   useLayoutEffect(() => {
@@ -100,9 +128,9 @@ function Reader({ numPages }: { numPages: number }) {
     if (effective !== zoom) useViewStore.setState({ zoom: effective })
   }, [zoomMode, layout, first, currentPage, zoom, width, height])
 
-  const track = (state: ScrollState, page: number) => {
+  const track = (state: ScrollState, page: number, clicked = false) => {
     state.pending = false
-    state.position = positionAt(state.layout, state.top, page)
+    state.position = positionAt(state.layout, state.top, page, clicked)
     useViewStore.setState({ currentPage: page, position: state.position })
   }
 
@@ -110,25 +138,16 @@ function Reader({ numPages }: { numPages: number }) {
     const element = containerRef.current
     const state = scroll.current
     if (!state || !element) return
-    const { scrollTop, scrollLeft, clientHeight, clientWidth, scrollHeight } = element
+    const { scrollTop, scrollLeft, clientHeight, clientWidth } = element
     // Chromium can clamp the scroll offset before ResizeObserver runs. That
     // event is not a reading gesture. Keep the saved anchor through reflow.
     if (state.layout.viewport.height !== clientHeight || state.layout.viewport.width !== clientWidth) return
     if (state.top === scrollTop && state.left === scrollLeft) return
     const vertical = state.top !== scrollTop
-    const horizontal = state.left !== scrollLeft
     state.left = scrollLeft
     state.top = scrollTop
-    let page = currentPage
-    if (mode === 'continuous' && vertical) {
-      setTop(scrollTop)
-      const center = scrollTop + clientHeight / 2
-      page = scrollTop <= 0 ? 1 : scrollTop + clientHeight >= scrollHeight - 1
-        ? numPages : pageIndexAt(layout.pages, center) + 1
-    } else if (mode === 'two-page' && horizontal) {
-      const center = scrollLeft + element.clientWidth / 2
-      page = layout.pages.find(p => center >= p.left && center <= p.left + p.width)?.pageNumber ?? currentPage
-    }
+    if (continuous && vertical) setTop(scrollTop)
+    const page = pageInView(layout, scrollTop, scrollLeft, currentPage)
     if (vertical || page !== currentPage) track(state, page)
   }
 
@@ -151,8 +170,8 @@ function Reader({ numPages }: { numPages: number }) {
               data-page={pageNumber}
               data-scale={scale}
               onPointerDown={() => {
-                if (mode === 'two-page' && scroll.current && currentPage !== pageNumber) {
-                  track(scroll.current, pageNumber)
+                if (columns === 2 && scroll.current && currentPage !== pageNumber) {
+                  track(scroll.current, pageNumber, true)
                 }
               }}
               className="pdf-page-container absolute overflow-hidden bg-white"

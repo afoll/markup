@@ -43,7 +43,7 @@ const Preview = memo(function Preview({ number, size }: { number: number, size: 
   }, [pdf, number, size])
   return (
     <div className="relative grid place-items-center" style={{ height: size }}>
-      <div ref={host} />
+      <div ref={host} className="thumbnail-paper" />
       {bookmarked && <Bookmark size={18} className="absolute top-0 right-2 fill-current text-marker" aria-label="Bookmarked" />}
     </div>
   )

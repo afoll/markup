@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ViewStore } from '../types'
+import { viewModes } from '../lib/viewModes'
 import { useDocumentStore } from './documentStore'
 
 function clampPage(page: number) {
@@ -63,13 +64,15 @@ export const useViewStore = create<ViewStore>((set, get) => ({
 
   nextPage: () => {
     const { currentPage, viewMode, setPage } = get()
-    const next = viewMode === 'two-page' ? 2 * Math.ceil(currentPage / 2) + 1 : currentPage + 1
+    const { columns } = viewModes[viewMode]
+    const next = Math.ceil(currentPage / columns) * columns + 1
     if (next <= useDocumentStore.getState().numPages) setPage(next)
   },
 
   previousPage: () => {
     const { currentPage, viewMode, setPage } = get()
-    const prev = viewMode === 'two-page' ? 2 * Math.ceil(currentPage / 2) - 3 : currentPage - 1
+    const { columns } = viewModes[viewMode]
+    const prev = (Math.ceil(currentPage / columns) - 2) * columns + 1
     if (prev >= 1) setPage(prev)
   },
 

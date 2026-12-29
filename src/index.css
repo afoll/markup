@@ -3,7 +3,10 @@
 @tailwind utilities;
 
 @layer base {
-  :root { color-scheme: light dark; }
+  :root {
+    color-scheme: light dark;
+    --sepia-paper: #f5e7cc;
+  }
   body {
     @apply overflow-hidden font-sans text-ink bg-home antialiased;
   }
@@ -68,12 +71,17 @@
   }
 }
 
-/* Apply the reading filter to the displayed bitmap only. Keep annotation
-   colors, selections, OCR input and exported documents independent of it. */
+/* Multiply the displayed bitmap against warm paper. This also tints scans
+   while keeping black ink sharp and leaving the OCR and export inputs alone. */
+[data-page-color="sepia"] {
+  .pdf-page-container, .thumbnail-paper { background-color: var(--sepia-paper); isolation: isolate; }
+  .pdf-page-container canvas, .thumbnail-paper canvas { mix-blend-mode: multiply; }
+}
+
 @media (prefers-color-scheme: dark) {
-  [data-dark-pages="true"] {
+  [data-page-color="auto"] {
     .pdf-page-container { background-color: #191919; }
-    .pdf-page-container canvas, aside canvas { filter: invert(90%) hue-rotate(180deg); }
+    .pdf-page-container canvas, .thumbnail-paper canvas { filter: invert(90%) hue-rotate(180deg); }
     .textLayer, .highlight-overlay { mix-blend-mode: screen; }
     .highlight-rect { fill-opacity: 0.34; }
     .mark-line { stroke: currentColor; }

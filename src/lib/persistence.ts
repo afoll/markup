@@ -7,6 +7,7 @@ import { useCommentStore } from '../stores/commentStore'
 import type { HighlightColor } from '../types'
 import type { Annotations } from '../../electron/api'
 import { clearHistory } from './history'
+import { viewModes, type ViewMode } from './viewModes'
 
 function preferences() {
   const { sidebarOpen, sidebarTab, sidebarWidth, annotationsOpen, annotationsTab,
@@ -36,7 +37,7 @@ export async function restorePreferences() {
     activePanel: p.activePanel === 'annotations' || legacyAnnotations ? 'annotations' : 'navigation',
   })
   if (typeof p.toolbarVisible === 'boolean') useUIStore.setState({ toolbarVisible: p.toolbarVisible })
-  if (p.viewMode === 'continuous' || p.viewMode === 'single' || p.viewMode === 'two-page') view.setViewMode(p.viewMode)
+  if (typeof p.viewMode === 'string' && Object.hasOwn(viewModes, p.viewMode)) view.setViewMode(p.viewMode as ViewMode)
   const mode = p.zoomMode
   if (mode === 'fit-width' || mode === 'fit-height' || mode === 'fit-page' || mode === 'custom') {
     view.setZoom(typeof p.zoom === 'number' ? p.zoom : 100, mode)

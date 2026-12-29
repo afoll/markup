@@ -10,11 +10,19 @@ Choose **Open PDF**, drop one or more PDFs into the window, or pass PDF paths on
 
 Choose **About Markup** on the start screen or **⋯ → About Markup** in a document. The dialog shows the installed version. Open **Markup license (MIT)** or choose **Third-party licenses** and select a component to read its notice offline. Use **About Markup** to go back or **Done** to return to the reader.
 
+Choose **Check for updates** in **About Markup** or directly from the reader’s **⋯** menu. Markup contacts GitHub only when you request a check. If a newer version is available, **View release on GitHub** opens your browser so you can review the release and download the installer or portable ZIP. Markup never installs updates automatically.
+
 ## Appearance
 
 Choose **Appearance…** at the bottom left of the start screen or **⋯ → Appearance…** while reading. Markup starts in **Light**. Choose **Dark** for a darker workspace or **System** to follow your device’s theme. Changes apply to all tabs and windows and carry over the next time you open Markup.
 
-In dark mode, Markup darkens PDF pages and thumbnails for reading. This can change how photos and charts look. Clear **Darken PDF pages in dark mode** to see their original colors while keeping the controls dark. These settings affect only the display. Your files, exported PDFs and saved annotation colors stay unchanged.
+Under **PDF pages**, choose a color for the pages and their thumbnails.
+
+- **Auto** darkens pages when the app theme is dark.
+- **Original** keeps the original colors, including photos and charts, even in dark mode.
+- **Sepia** gives white paper a warm tint in any theme. It works on scanned pages too.
+
+These settings affect only the display. Your files, exported PDFs and saved annotation colors stay unchanged.
 
 ## Tabs and windows
 
@@ -38,7 +46,9 @@ To style a bookmark title, open its **⋯** menu on the left. Choose a color, **
 
 ## Reading and annotating
 
-- Use **Page layout** to switch between continuous scrolling, single pages and two-page spreads. Click the zoom percentage for fit options, presets or a custom value from 25% to 500%.
+- Open **Layout** beside the zoom controls and choose **Single page** or **Two pages**. In narrow windows, look for the page or book icon. When you choose **Two pages**, Markup fits both pages side by side. Click either page to make it active.
+- Turn **Continuous scrolling** on in the same menu to scroll down through pages or pairs. Turn it off to see one page or spread at a time. Use **←** and **→**, **Page Up** and **Page Down**, or the mouse wheel to turn pages. On a magnified page, scroll to the edge first, then scroll again.
+- Click the zoom percentage for fit options, presets or a custom value from 25% to 500%.
 - Select a passage to open the popup. Choose a color to highlight the text, **U** to underline it or the crossed-out **S** to strike it through. These tools work on recognized text too.
 - To mark several passages, choose a tool before selecting text. Press **Esc** to stop. The arrow beside the tools lets you pick a color for future marks. In narrow windows, the arrow also opens the tool list. Lines use deeper shades on white paper for visibility.
 - Click any mark to switch between highlight, underline and strikethrough, change its color, copy the passage or delete it. Use **Ctrl+Z** to undo.

@@ -1,4 +1,5 @@
-import type { PageDimensions, ViewMode, ViewStore, ZoomMode } from '../../types'
+import { viewModes, type ViewMode } from '../../lib/viewModes.ts'
+import type { PageDimensions, ViewStore, ZoomMode } from '../../types'
 
 const margin = 20
 const gap = 20
@@ -36,63 +37,75 @@ export function pageLayout({ viewport, dimensions, first, count, mode, zoomMode,
     return zoom / 100
   }
 
+  const { columns, continuous } = viewModes[mode]
   const pages: PageBox[] = []
   let width = viewport.width
-  let height = viewport.height
-  if (mode === 'two-page') {
-    const a = size(first)
-    const b = count === 2 ? size(first + 1) : a
-    const scale = fit(a.width + b.width, Math.max(a.height, b.height), gap)
-    const spread = (a.width + b.width) * scale + gap
-    width = Math.max(width, spread + margin * 2)
-    height = Math.max(height, Math.max(a.height, b.height) * scale + margin * 2)
-    let left = (width - spread) / 2
-    for (let i = first; i < first + count; i++) {
-      const page = size(i)
-      const w = page.width * scale
-      const h = page.height * scale
-      pages.push({ pageNumber: i, top: (height - h) / 2, left, width: w, height: h, scale })
-      left += w + gap
+  let top = margin
+  for (let i = first; i < first + count; i += columns) {
+    const a = size(i)
+    // Reserve the empty half of an odd final spread at the same scale.
+    const b = columns === 2 ? (i + 1 < first + count ? size(i + 1) : a) : null
+    const rowWidth = a.width + (b?.width ?? 0)
+    const rowHeight = Math.max(a.height, b?.height ?? 0)
+    const spacing = b ? gap : 0
+    const scale = fit(rowWidth, rowHeight, spacing)
+    const across = rowWidth * scale + spacing
+    width = Math.max(width, across + margin * 2)
+    // Measure from the center until the widest row is known. Both pages
+    // share the top edge, even if one is landscape and the other portrait.
+    let left = -across / 2
+    for (let j = i; j < Math.min(i + columns, first + count); j++) {
+      const page = size(j)
+      pages.push({ pageNumber: j, top, left, width: page.width * scale, height: page.height * scale, scale })
+      left += page.width * scale + gap
     }
-  } else {
-    let top = margin
-    for (let i = first; i < first + count; i++) {
-      const page = size(i)
-      const scale = fit(page.width, page.height)
-      const w = page.width * scale
-      const h = page.height * scale
-      pages.push({ pageNumber: i, top, left: 0, width: w, height: h, scale })
-      top += h + gap
-      width = Math.max(width, w + margin * 2)
-    }
-    height = Math.max(height, top - gap + margin)
-    for (const page of pages) page.left = (width - page.width) / 2
-    if (count === 1) pages[0].top = (height - pages[0].height) / 2
+    top += rowHeight * scale + gap
   }
-  return { pages, width, height, viewport, mode, margin }
+  const contentHeight = top - gap + margin
+  const height = Math.max(viewport.height, contentHeight)
+  for (const page of pages) {
+    page.left += width / 2
+    if (count <= columns) page.top += (height - contentHeight) / 2
+  }
+  return { pages, width, height, viewport, mode, margin, columns, continuous }
 }
 
-// The gap belongs to the nearer page. This also clamps positions outside
-// the document, e.g. when the viewport extends beyond the first/last sheet.
-export function pageIndexAt(pages: PageBox[], y: number) {
+// The gutter belongs to the nearer row. Return the index of its left page.
+export function pageIndexAt(pages: PageBox[], y: number, columns = 1) {
   let low = 0
-  let high = pages.length - 1
+  let high = Math.ceil(pages.length / columns) - 1
   while (low < high) {
     const mid = Math.floor((low + high) / 2)
-    if (pages[mid + 1].top - gap / 2 <= y) low = mid + 1
+    if (pages[(mid + 1) * columns].top - gap / 2 <= y) low = mid + 1
     else high = mid
   }
-  return low
+  return low * columns
 }
 
 export function visiblePages(layout: ReturnType<typeof pageLayout>, top: number) {
-  if (layout.mode !== 'continuous') return layout.pages
-  const { pages, viewport } = layout
-  // Skip the gutter above and below: a sheet exactly at the bottom edge
-  // is already the buffer, not an additional visible page.
-  const start = Math.max(0, pageIndexAt(pages, top + gap / 2) - 1)
-  const end = pageIndexAt(pages, top + viewport.height - gap / 2 - 0.01) + 2
+  if (!layout.continuous) return layout.pages
+  const { pages, viewport, columns } = layout
+  // Buffer one complete row above and below, excluding gutters.
+  const start = Math.max(0, pageIndexAt(pages, top + gap / 2, columns) - columns)
+  const end = pageIndexAt(pages, top + viewport.height - gap / 2 - 0.01, columns) + 2 * columns
   return pages.slice(start, end)
+}
+
+// Keep a selected right page active while scrolling within its spread.
+// At high zoom the horizontal pan can determine the active sheet instead.
+export function pageInView(layout: ScrollState['layout'], top: number, left: number, currentPage: number) {
+  const { pages, viewport, columns, height } = layout
+  const y = top <= 0 ? 0 : top + viewport.height >= height - 1 ? height : top + viewport.height / 2
+  const index = pageIndexAt(pages, y, columns)
+  const first = pages[index]
+  const second = columns === 2 && pages[index + 1]
+  if (!second) return first.pageNumber
+  if (layout.width > viewport.width + 1) {
+    const x = left + viewport.width / 2
+    if (x >= second.left) return second.pageNumber
+    if (x <= first.left + first.width) return first.pageNumber
+  }
+  return currentPage === second.pageNumber ? currentPage : first.pageNumber
 }
 
 export interface ScrollState {
@@ -110,14 +123,16 @@ export interface Point { x: number, y: number }
 // indicator (which tracks the middle). At the end of a short last sheet,
 // the preceding page can be visible above the requested page.
 export function positionAt(layout: ScrollState['layout'], top: number, activePage: number, preferActive = false) {
-  const { mode, pages, viewport, height } = layout
+  const { continuous, columns, pages, viewport, height } = layout
   const atEnd = top > 0 && top + viewport.height >= height - 1
   const active = pages[activePage - pages[0].pageNumber]
   const fits = active && active.top >= top && active.top + active.height <= top + viewport.height + 1
-  const index = mode === 'continuous' && !atEnd && !preferActive && !fits
-    ? pageIndexAt(pages, top + gap / 2)
-    : activePage - pages[0].pageNumber
-  const page = pages[index] ?? pages[0]
+  let page = active ?? pages[0]
+  if (continuous && !atEnd && !preferActive && !fits) {
+    const row = pageIndexAt(pages, top + gap / 2, columns)
+    const column = (activePage - pages[0].pageNumber) % columns
+    page = pages[row + column] ?? pages[row]
+  }
   return {
     page: page.pageNumber,
     fraction: Math.min(1, Math.max(0, (top - page.top) / page.height)),
@@ -171,9 +186,9 @@ export function restorePosition(
   // Pinch zoom anchors the pointer, which may be over a neighboring sheet.
   const x = previous.left + pointer.x
   const y = previous.top + pointer.y
-  const index = mode === 'continuous'
-    ? pageIndexAt(old.pages, y)
-    : (old.pages.length > 1 && x >= old.pages[1].left ? 1 : 0)
+  let index = pageIndexAt(old.pages, y, old.columns)
+  const right = old.columns === 2 && old.pages[index + 1]
+  if (right && x >= right.left) index++
   const before = old.pages[index]
   const after = pages[index]
   return {

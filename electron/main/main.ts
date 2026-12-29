@@ -1,17 +1,19 @@
-import { app, dialog, ipcMain, Menu } from 'electron'
+import { app, dialog, ipcMain, Menu, net, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import path from 'node:path'
-import { isAppearance, Library } from '../db/database'
-import type { AnnotationChanges, Annotations, Appearance, ReadingPosition } from '../api'
+import { Library, readAppearance } from '../db/database'
+import type { AnnotationChanges, Annotations, Appearance, ReadingPosition, UpdateResult } from '../api'
+import { checkForUpdates } from './updates'
 import { MAX_PDF_BYTES, writeMarkdown, writePdfCopy } from './exportFile'
 import { activate, applyAppearance, configureWindows, fromApp, ReaderWindow, siblings, type ReaderTab } from './windows'
 import { openLibrary, saveAnnotations } from './annotations'
 import { isPdf, pdfArguments } from './pdfArguments'
 
 let library: Library | undefined
-let appearance: Appearance = { theme: 'light', darkPages: true }
+let appearance: Appearance = { theme: 'light', pageColor: 'auto' }
+let checking: Promise<UpdateResult> | undefined
 
 // A contributor checkout should never open a reader's installed library by
 // default. Smoke tests pass their own temporary profile on the command line.
@@ -148,6 +150,14 @@ function registerHandlers() {
     return result
   })
   handle('get-preferences', () => db().getPreferences())
+  // Multiple tabs can ask at once. Never accept a URL from a document,
+  // renderer or release payload, even when opening the user's browser.
+  handle('check-for-updates', () => {
+    checking ??= checkForUpdates(app.getVersion(), (url, init) => net.fetch(url, init))
+      .finally(() => { checking = undefined })
+    return checking
+  })
+  handle('open-releases', () => shell.openExternal('https://github.com/afoll/markup/releases/latest'))
   handle('set-appearance', (_tab, value: Appearance) => {
     appearance = db().saveAppearance(value)
     applyAppearance(appearance)
@@ -199,8 +209,7 @@ if (!app.requestSingleInstanceLock({ files: initialFiles })) {
   app.whenReady().then(() => {
     try {
       library = new Library(path.join(app.getPath('userData'), 'markup.db'))
-      const saved = library.getPreferences().appearance
-      if (isAppearance(saved)) appearance = saved
+      appearance = readAppearance(library.getPreferences().appearance) ?? appearance
     } catch (error) {
       dialog.showErrorBox('Markup could not open the local library', errorMessage(error))
     }

@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import {
   Bookmark, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, Info, SunMoon,
-  FolderOpen, GalleryVertical, Keyboard, MessageSquarePlus, Minus, PanelLeft, PanelRight, PanelTop,
+  FolderOpen, GalleryVertical, Keyboard, MessageSquarePlus, Minus, PanelLeft, PanelRight, PanelTop, RefreshCw,
   Plus, Search, X, FileDown, FilePenLine, ScanText, Undo2, Redo2, FileSearch, SquareArrowOutUpRight, AppWindow, Columns2,
 } from 'lucide-react'
 import { useDocumentStore } from '../../stores/documentStore'
 import { useViewStore } from '../../stores/viewStore'
+import { viewModeFor, viewModes } from '../../lib/viewModes'
 import { newBookmark, panelLayout, useUIStore } from '../../stores/uiStore'
 import { useHighlightStore, colors } from '../../stores/highlightStore'
 import { useBookmarkStore } from '../../stores/bookmarkStore'
@@ -51,11 +52,7 @@ function Jump() {
   )
 }
 
-const modes = [
-  ['continuous', 'Continuous', GalleryVertical],
-  ['single', 'Single page', File],
-  ['two-page', 'Two pages', BookOpen],
-] as const
+const layouts = [[1, 'Single page', File], [2, 'Two pages', BookOpen]] as const
 
 const fit = [['fit-width', 'Fit width'], ['fit-page', 'Fit page'], ['fit-height', 'Fit height']] as const
 
@@ -114,8 +111,8 @@ export default function Toolbar() {
   const [peek, setPeek] = useState(false)
   const toggle = (id: string) => setMenu(menu === id ? null : id)
   const close = () => setMenu(null)
-  const spread = viewMode === 'two-page' ? 2 : 1
-  const Layout = modes.find(([id]) => id === viewMode)![2]
+  const { columns, continuous } = viewModes[viewMode]
+  const Layout = columns === 2 ? BookOpen : File
 
   useEffect(() => {
     if (!menu) return
@@ -151,9 +148,9 @@ export default function Toolbar() {
         {(isDirty || bookmarkDirty || commentDirty) && <span className="max-md:sr-only ml-2 text-xs text-gray-500" role="status">{saveError ? 'Unsaved' : 'Saving…'}</span>}
       </div>
       <div className="flex items-center md:gap-1">
-        <Tool label="Previous page" disabled={currentPage <= spread} onClick={previousPage}><ChevronLeft /></Tool>
+        <Tool label="Previous page" disabled={currentPage <= columns} onClick={previousPage}><ChevronLeft /></Tool>
         <Jump />
-        <Tool label="Next page" onClick={nextPage} disabled={Math.ceil(currentPage / spread) >= Math.ceil(numPages / spread)}><ChevronRight /></Tool>
+        <Tool label="Next page" onClick={nextPage} disabled={Math.ceil(currentPage / columns) >= Math.ceil(numPages / columns)}><ChevronRight /></Tool>
       </div>
       <i className="divider hidden sm:block" />
       <Tool label="Zoom out" className="tool hidden sm:inline-flex" shortcut="−" disabled={zoom <= 25} onClick={() => setZoom(zoom - 10)}><Minus /></Tool>
@@ -165,12 +162,32 @@ export default function Toolbar() {
       </div>
       <Tool label="Zoom in" className="tool hidden sm:inline-flex" shortcut="+" disabled={zoom >= 500} onClick={() => setZoom(zoom + 10)}><Plus /></Tool>
       <div className="relative" data-popover="layout">
-        <Tool label="Page layout" aria-expanded={menu === 'layout'} onClick={() => toggle('layout')}><Layout /></Tool>
-        {menu === 'layout' && <div className="popover top-full mt-2 right-0 w-44">
-          {modes.map(([id, label, Icon]) => (
-            <button key={id} className="menu-item" aria-pressed={id === viewMode}
-              onClick={() => { setViewMode(id); close() }}><Icon />{label}</button>
+        <Tool label="Page layout" className="tool lg:w-auto lg:px-2 gap-1.5" aria-expanded={menu === 'layout'} onClick={() => toggle('layout')}>
+          <Layout /><span className="hidden lg:inline text-[13px]">Layout</span><ChevronDown className="hidden lg:block !w-3" />
+        </Tool>
+        {menu === 'layout' && <div className="popover top-full mt-2 right-0 w-60">
+          {layouts.map(([n, label, Icon]) => (
+            <button key={n} className="menu-item" aria-pressed={n === columns}
+              onClick={() => {
+                // Fit both pages on entry even if the single sheet was magnified.
+                if (columns === 1 && n === 2) {
+                  setZoom(100, 'fit-page')
+                  useViewStore.getState().setPage(currentPage)
+                }
+                setViewMode(viewModeFor(n, continuous))
+                close()
+              }}>
+              <Icon />{label}{n === columns && <Check className="ml-auto" />}
+            </button>
           ))}
+          <hr />
+          <button className="menu-item" role="switch" aria-checked={continuous}
+            onClick={() => setViewMode(viewModeFor(columns, !continuous))}>
+            <GalleryVertical />Continuous scrolling
+            <span aria-hidden="true" className={`ml-auto flex rounded-full w-8 p-0.5 ${continuous ? 'bg-blue-600 justify-end' : 'bg-gray-400'}`}>
+              <span className="size-3.5 rounded-full bg-white" />
+            </span>
+          </button>
         </div>}
       </div>
       <div className="flex-1 min-w-0" />
@@ -235,6 +252,7 @@ export default function Toolbar() {
             useUIStore.setState({ toolbarVisible: !toolbarVisible })
           }}><PanelTop />{toolbarVisible ? 'Auto-hide toolbar' : 'Keep toolbar visible'}<kbd className="ml-auto">{modifier}+Shift+T</kbd></button>
           <button className="menu-item" onClick={() => useUIStore.setState({ shortcuts: true })}><Keyboard />Keyboard shortcuts</button>
+          <button className="menu-item" onClick={() => useUIStore.setState({ pdfDialog: 'updates' })}><RefreshCw />Check for updates</button>
           <button className="menu-item" onClick={() => useUIStore.setState({ pdfDialog: 'about' })}><Info />About Markup</button>
           <hr />
           <button className="menu-item" onClick={() => closeTab()}><X />Close tab<kbd className="ml-auto">{modifier}+W</kbd></button>

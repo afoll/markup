@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0
+
+- Choose **Single page** or **Two pages** under **Layout** and turn **Continuous scrolling** on or off independently. With scrolling off, turn one page or spread at a time with the wheel or arrow keys.
+- Choose **Sepia** in **Appearance** to read on warm paper with light or dark controls. Pages and thumbnails change together. Saved PDFs keep their original colors.
+- Choose **Check for updates** in the reader’s **⋯** menu or **About Markup** to compare your version with the latest release on GitHub. Downloads and installation stay manual.
+
 ## 1.7.2
 
 - Meet Dog-ear, Markup’s new logo. A folded page forms the Labrador’s blue ear. The logo follows the light or dark theme on the welcome screen and in **About Markup**.

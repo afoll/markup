@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronLeft, ChevronRight, FileText, Library, Monitor, Moon, Sun, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, ExternalLink, FileText, Library, LoaderCircle, Monitor, Moon, RefreshCw, Sun, X } from 'lucide-react'
 import { version } from '../../package.json'
 import license from '../../LICENSE?raw'
-import type { Appearance } from '../../electron/api'
+import type { Appearance, UpdateResult } from '../../electron/api'
 import { useUIStore, type BookmarkDraft } from '../stores/uiStore'
 import { bookmarkTitleStyle, useBookmarkStore } from '../stores/bookmarkStore'
 import { useCommentStore } from '../stores/commentStore'
@@ -78,11 +78,73 @@ function AboutDialog() {
         </div>
       </div>
       <hr />
+      <button className="menu-item" onClick={() => useUIStore.setState({ pdfDialog: 'updates' })}>
+        <RefreshCw />Check for updates<ChevronRight className="ml-auto" />
+      </button>
       <button className="menu-item" onClick={() => setView('license')}><FileText />Markup license (MIT)<ChevronRight className="ml-auto" /></button>
       <button className="menu-item" onClick={openNotices}><Library />Third-party licenses<ChevronRight className="ml-auto" /></button>
       {failed && <p className="text-danger text-xs" role="alert">Couldn’t load the notices. See THIRD-PARTY-NOTICES.txt in the installation folder.</p>}
       <hr />
       <p className="text-xs leading-relaxed mt-3 text-gray-500">The installation folder also includes the Electron and Chromium license files.</p>
+    </Dialog>
+  )
+}
+
+function UpdateDialog() {
+  const [result, setResult] = useState<UpdateResult | null>(null)
+  const [browserFailed, setBrowserFailed] = useState(false)
+  const close = () => useUIStore.setState({ pdfDialog: false })
+
+  useEffect(() => {
+    if (result) return
+    let active = true
+    window.electronAPI!.checkForUpdates().then(
+      update => { if (active) setResult(update) },
+      () => { if (active) setResult({ status: 'failed' }) },
+    )
+    return () => { active = false }
+  }, [result])
+
+  const openRelease = async () => {
+    setBrowserFailed(false)
+    try {
+      await window.electronAPI!.openReleases()
+    } catch {
+      setBrowserFailed(true)
+    }
+  }
+
+  const available = result?.status === 'available'
+  const failed = result?.status === 'failed' || result?.status === 'limited'
+  return (
+    <Dialog title="Check for updates" close={close}>
+      <div className="flex gap-4 items-center my-5">
+        <img src="./icon.svg" alt="" draggable={false} className="size-14 shrink-0" />
+        <div>
+          <p className="font-semibold select-text">Markup {version}</p>
+          <div role="status" className="mt-1 text-[13px] text-gray-600 leading-relaxed">
+            {!result && <p className="flex items-center gap-2"><LoaderCircle size={15} className="animate-spin" />Checking GitHub…</p>}
+            {available && <p>Markup {result.latest} is available. Open the release on GitHub to download the installer or portable ZIP.</p>}
+            {result?.status === 'current' && <p>You’re up to date.</p>}
+            {result?.status === 'ahead' && <p>This build is newer than the latest release on GitHub ({result.latest}).</p>}
+            {result?.status === 'limited' && <p>GitHub’s request limit was reached. Try again later or check the release page.</p>}
+            {result?.status === 'failed' && <p>Couldn’t check for updates. Check your connection and try again.</p>}
+          </div>
+        </div>
+      </div>
+      {browserFailed && <p role="alert" className="text-xs text-danger select-text mb-3">
+        Couldn’t open your browser. Visit https://github.com/afoll/markup/releases/latest
+      </p>}
+      <div className="flex items-center justify-end gap-4">
+        {failed && <button className="text-action text-[13px] flex items-center gap-1.5 mr-auto" onClick={openRelease}>
+          GitHub releases <ExternalLink size={14} />
+        </button>}
+        {failed && <button className="primary" onClick={() => { setBrowserFailed(false); setResult(null) }}>Try again</button>}
+        {available && <button className="primary flex items-center gap-2" onClick={openRelease}>
+          View release on GitHub <ExternalLink size={15} />
+        </button>}
+        {!failed && !available && <button className="primary" onClick={close}>{result ? 'Done' : 'Close'}</button>}
+      </div>
     </Dialog>
   )
 }
@@ -107,6 +169,12 @@ const themes = [
   ['light', 'Light', Sun], ['dark', 'Dark', Moon], ['system', 'System', Monitor],
 ] as const
 
+const papers = [
+  ['auto', 'Auto', 'bg-[linear-gradient(90deg,#fff_50%,#191919_50%)] text-white'],
+  ['original', 'Original', 'bg-white text-black'],
+  ['sepia', 'Sepia', 'bg-[var(--sepia-paper)] text-[#382817]'],
+] as const
+
 function AppearanceDialog() {
   const appearance = useUIStore(s => s.appearance)
   const [failed, setFailed] = useState(false)
@@ -122,7 +190,7 @@ function AppearanceDialog() {
   return (
     <Dialog title="Appearance" close={close}>
       <fieldset className="grid grid-cols-3 gap-2">
-        <legend className="sr-only">Theme for all windows</legend>
+        <legend className="mb-2 font-medium">App theme</legend>
         {themes.map(([id, label, Icon]) => (
           <label key={id} className="theme-option">
             <input type="radio" className="sr-only" name="theme" value={id} checked={id === appearance.theme}
@@ -133,15 +201,24 @@ function AppearanceDialog() {
           </label>
         ))}
       </fieldset>
-      <p className="mt-3 text-xs text-gray-500">Applies to all windows. System follows your device’s theme.</p>
-      <hr className="my-5" />
-      <label className="flex gap-2 items-center font-medium">
-        <input type="checkbox" checked={appearance.darkPages}
-          onChange={event => void change({ darkPages: event.target.checked })} />
-        Darken PDF pages in dark mode
-      </label>
-      <p className="mt-1.5 ml-5 text-xs leading-relaxed text-gray-500">
-        Turn off to see original colors in photos and charts. Saved PDFs always keep their original colors.
+      <p className="mt-2 text-xs leading-relaxed text-gray-500">Applies to all windows. System follows your device’s theme.</p>
+      <hr className="my-4" />
+      <fieldset className="grid grid-cols-3 gap-2">
+        <legend className="mb-2 font-medium">PDF pages</legend>
+        {papers.map(([id, label, style]) => (
+          <label key={id} className="theme-option">
+            <input type="radio" className="sr-only" name="page-color" value={id} checked={id === appearance.pageColor}
+              onChange={() => void change({ pageColor: id })} />
+            <span aria-hidden="true" className={`isolate rounded border border-edge font-serif text-lg px-2 leading-6 ${style}`}>
+              <span className={id === 'auto' ? 'mix-blend-difference' : ''}>Aa</span>
+            </span>
+            <span>{label}</span>
+            {id === appearance.pageColor && <Check className="absolute top-2 right-2" size={14} />}
+          </label>
+        ))}
+      </fieldset>
+      <p className="mt-2 text-xs leading-relaxed text-gray-500">
+        Auto darkens pages in dark mode. Sepia warms the paper in any theme. Saved PDFs keep their original colors.
       </p>
       {failed && <p role="alert" className="mt-3 text-danger">Could not save your appearance settings.</p>}
       <div className="flex justify-end mt-5"><button className="primary" onClick={close}>Done</button></div>
@@ -351,6 +428,7 @@ export default function Dialogs() {
   )
   if (pdfDialog === 'appearance') return <AppearanceDialog />
   if (pdfDialog === 'about') return <AboutDialog />
+  if (pdfDialog === 'updates') return <UpdateDialog />
   if (pdfDialog === 'searchable') return <SearchablePdfDialog />
   if (pdfDialog === 'annotated') return <AnnotatedPdfDialog />
   if (pdfDialog === 'recognize') return <RecognitionDialog />

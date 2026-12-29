@@ -47,6 +47,98 @@ async function launch(file) {
   await attach(await app.firstWindow())
 }
 
+async function checkLayouts() {
+  const viewer = page.locator('.pdf-viewer')
+  const sheets = page.locator('.pdf-page-container')
+  const scrolling = page.getByRole('switch', { name: 'Continuous scrolling' })
+  await click('Page layout')
+  assert.ok(await scrolling.isChecked())
+  await click('Two pages')
+  await page.locator('[data-page="4"] canvas').waitFor()
+  const [left, right, below] = await sheets.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()))
+  assert.equal(left.top, right.top)
+  assert.ok(right.left > left.right && below.top > left.bottom)
+  const bounds = await viewer.boundingBox()
+  assert.ok(left.x >= bounds.x && right.right <= bounds.x + bounds.width && left.top >= bounds.y)
+  await shot('continuous-spreads')
+  await viewer.evaluate(el => el.scrollTo(0, el.scrollHeight))
+  await waitPage(3)
+  await page.locator('[data-page="4"]').click({ position: { x: 10, y: 12 } })
+  await waitPage(4)
+  await click('Page layout')
+  assert.ok(await scrolling.isChecked())
+  await shot('layout-menu')
+  await scrolling.click()
+  assert.ok(!await scrolling.isChecked())
+  await click('Page layout')
+  await waitPage(4)
+  assert.equal(await sheets.count(), 2)
+  assert.equal(await sheets.first().getAttribute('data-page'), '3')
+  await shot('spread')
+  await key('ArrowLeft')
+  await waitPage(1)
+  await viewer.hover()
+  await page.mouse.wheel(0, 100)
+  await waitPage(3)
+  await click('Page layout')
+  await click('Single page')
+  await waitPage(3)
+  assert.equal(await sheets.count(), 1)
+  await viewer.hover()
+  await page.mouse.wheel(0, -100)
+  await waitPage(2)
+  await click('Page layout')
+  assert.ok(!await scrolling.isChecked())
+  await scrolling.click()
+  await click('Page layout')
+  await waitPage(2)
+  await key('Home')
+  await waitPage(1)
+  console.log('Single pages and spreads with continuous scrolling on and off OK')
+}
+
+async function checkUpdates() {
+  // Exercise the real IPC paths without contacting GitHub or launching a browser.
+  const stub = await app.evaluateHandle(({ net, shell, app }) => {
+    const { fetch } = net
+    const { openExternal } = shell
+    const calls = { checks: 0, opened: [] }
+    net.fetch = async () => {
+      calls.checks++
+      if (calls.checks === 1) throw Error('Offline')
+      const tag_name = calls.checks === 2 ? 'v99.0.0' : 'v' + app.getVersion()
+      return Response.json({ tag_name, draft: false, prerelease: false, html_url: 'https://example.org/' })
+    }
+    shell.openExternal = async url => { calls.opened.push(url) }
+    return { calls, restore() { net.fetch = fetch; shell.openExternal = openExternal } }
+  })
+  try {
+    await click('More options')
+    await click('About Markup')
+    await page.getByRole('dialog', { name: 'About Markup' }).waitFor()
+    assert.equal(await stub.evaluate(s => s.calls.checks), 0)
+    await click('Check for updates')
+    await page.getByText(/Couldn’t check for updates/).waitFor()
+    await shot('update-offline')
+    await click('Try again')
+    await page.getByText(/Markup 99\.0\.0 is available/).waitFor()
+    assert.deepEqual(await stub.evaluate(s => s.calls), { checks: 2, opened: [] })
+    await shot('update-available')
+    await click('View release on GitHub')
+    assert.deepEqual(await stub.evaluate(s => s.calls.opened), ['https://github.com/afoll/markup/releases/latest'])
+    await key('Escape')
+    await click('More options')
+    await click('Check for updates')
+    await page.getByText('You’re up to date.').waitFor()
+    assert.equal(await stub.evaluate(s => s.calls.checks), 3)
+    await click('Done')
+  } finally {
+    await stub.evaluate(s => s.restore())
+    await stub.dispose()
+  }
+  console.log('Manual update checks, retry and opening the fixed release page OK')
+}
+
 async function checkWelcome() {
   // A reload on the empty tab exposes the policy on the actual file response.
   const response = await page.reload({ waitUntil: 'domcontentloaded' })
@@ -57,7 +149,7 @@ async function checkWelcome() {
   }
   await page.getByText(path.basename(sample)).waitFor()
   await assert.rejects(page.evaluate(() => window.electronAPI.savePreferences({
-    appearance: { theme: 'light', darkPages: false },
+    appearance: { theme: 'light', pageColor: 'original' },
   })), /Invalid reading preferences/)
   assert.equal((await page.evaluate(() => window.electronAPI.getPreferences())).appearance.theme, 'dark')
   const { version } = JSON.parse(await readFile('package.json', 'utf8'))
@@ -156,6 +248,8 @@ async function dragLine(locator, text) {
   await page.mouse.move(rect.x + 1, rect.y + rect.height / 2)
   await page.mouse.down()
   await page.mouse.move(rect.x + rect.width - 1, rect.y + rect.height / 2, { steps: 12 })
+  // Let Chromium process the last coalesced drag before releasing the button.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
   await page.mouse.up()
 }
 
@@ -498,27 +592,47 @@ async function theme(name) {
   assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), name.toLowerCase())
 }
 
-async function waitForPageColors(view, dark) {
-  await view.waitForFunction(dark => {
+async function choosePaper(name) {
+  const dialog = page.getByRole('dialog', { name: 'Appearance' })
+  await dialog.getByRole('radio', { name, exact: true }).press('Space')
+  await page.waitForFunction(value => document.querySelector('input[name=page-color]:checked')?.value === value, name.toLowerCase())
+}
+
+async function waitForPageColors(view, color) {
+  await view.waitForFunction(color => {
     const canvas = document.querySelector('.pdf-viewer canvas')
-    return canvas && getComputedStyle(canvas).filter.includes('invert') === dark
-  }, dark)
+    if (!canvas) return false
+    const style = getComputedStyle(canvas)
+    return style.filter.includes('invert') === (color === 'dark') &&
+      (style.mixBlendMode === 'multiply') === (color === 'sepia')
+  }, color)
 }
 
 async function checkAppearance() {
   const canvas = page.locator('[data-page="1"] canvas')
   const pixels = await canvas.evaluate(el => el.toDataURL())
+  await click('Pages')
+  const thumbnail = navigation().locator('canvas').first()
+  await thumbnail.waitFor()
   await click('More options')
   await click('Appearance…')
+  await choosePaper('Sepia')
+  await waitForPageColors(page, 'sepia')
+  await shot('appearance-sepia')
   await theme('Dark')
-  await waitForPageColors(page, true)
-  await shot('appearance')
-  const toggle = page.getByRole('checkbox', { name: 'Darken PDF pages in dark mode' })
-  await toggle.click()
-  await waitForPageColors(page, false)
+  await waitForPageColors(page, 'sepia')
+  assert.equal(await thumbnail.evaluate(el => getComputedStyle(el).mixBlendMode), 'multiply')
+  await click('Done')
+  await shot('sepia-reader')
+  await click('Bookmarks')
+  await click('More options')
+  await click('Appearance…')
+  await choosePaper('Original')
+  await waitForPageColors(page, 'original')
   assert.equal(await page.locator('header').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(39, 44, 53)')
-  await toggle.click()
-  await waitForPageColors(page, true)
+  await choosePaper('Auto')
+  await waitForPageColors(page, 'dark')
+  await shot('appearance')
   await click('Done')
   await shot('dark-reader')
   await click('Text marks')
@@ -528,7 +642,13 @@ async function checkAppearance() {
   await click('Comments')
   assert.equal(await canvas.evaluate((el, original) => el.toDataURL() === original, pixels), true)
   assert.equal(await page.locator('.highlight-rect').first().evaluate(el => getComputedStyle(el.parentElement.parentElement).mixBlendMode), 'screen')
-  console.log('Dark appearance and original page colors use the same PDF pixels')
+  await click('More options')
+  await click('Appearance…')
+  await choosePaper('Sepia')
+  await click('Done')
+  await waitForPageColors(page, 'sepia')
+  assert.equal(await canvas.evaluate((el, original) => el.toDataURL() === original, pixels), true)
+  console.log('Sepia, auto and original page colors use the same PDF pixels')
 }
 
 async function resizeSecondWindow(primaryId, expectedPage) {
@@ -573,16 +693,22 @@ async function checkReferenceWindow() {
   await click('More options')
   await click('Appearance…')
   await theme('Dark')
-  await waitForPageColors(book, true)
-  await waitForPageColors(page, true)
+  await waitForPageColors(book, 'dark')
+  await waitForPageColors(page, 'dark')
+  await choosePaper('Sepia')
+  await waitForPageColors(book, 'sepia')
+  await waitForPageColors(page, 'sepia')
+  await choosePaper('Auto')
+  await waitForPageColors(book, 'dark')
+  await waitForPageColors(page, 'dark')
   await click('Done')
   await resizeSecondWindow(primaryId, 125)
   await click('More options')
   await click('Appearance…')
   await theme('Light')
   await click('Done')
-  await waitForPageColors(book, false)
-  await waitForPageColors(page, false)
+  await waitForPageColors(book, 'original')
+  await waitForPageColors(page, 'original')
   await key('Mod+2')
   await key('End')
   await waitPage(550)
@@ -718,10 +844,7 @@ try {
   await waitPage(1)
   await page.locator('.textLayer span').first().waitFor({state: 'attached'})
   await shot('reader')
-  await click('More options')
-  await click('About Markup')
-  await page.getByRole('dialog', { name: 'About Markup' }).waitFor()
-  await key('Escape')
+  await checkUpdates()
   console.log('Opened sample with bundled worker')
   await key('Mod+Shift+s')
   await page.getByText('Add a text mark, comment or bookmark to this document first.').waitFor()
@@ -743,22 +866,7 @@ try {
   await page.locator('aside canvas').first().waitFor()
   await click('Zoom')
   await click('100%')
-  await click('Page layout')
-  await click('Two pages')
-  await page.locator('.pdf-page-container[data-page="2"] canvas').waitFor()
-  assert.equal(await page.locator('.pdf-page-container').count(), 2)
-  await shot('spread')
-  await click('Page layout')
-  await click('Single page')
-  await key('ArrowRight')
-  await waitPage(2)
-  assert.equal(await page.locator('.pdf-page-container').count(), 1)
-  await click('Page layout')
-  await click('Continuous')
-  await key('Mod+2')
-  await key('Home')
-  await waitPage(1)
-  console.log('Find, thumbnails, zoom and three layouts OK')
+  await checkLayouts()
   await checkComments()
 
   // Drag the mouse over rendered PDF text and exercise the floating palette.
@@ -822,6 +930,8 @@ try {
   assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'dark')
   await shot('dark-welcome')
   await click('Appearance…')
+  assert.ok(await page.getByRole('radio', { name: 'Sepia' }).isChecked())
+  await choosePaper('Auto')
   await theme('System')
   await theme('Light')
   await click('Done')

@@ -47,7 +47,7 @@ export default function App() {
   }, [])
 
   return (
-    <div className="flex flex-col h-screen select-none" data-dark-pages={ui.appearance.darkPages} onDragOver={event => {
+    <div className="flex flex-col h-screen select-none" data-page-color={ui.appearance.pageColor} onDragOver={event => {
       if (!event.dataTransfer.types.includes('Files')) return
       event.preventDefault()
       setDropping(true)
