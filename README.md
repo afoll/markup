@@ -7,7 +7,10 @@ Markup is a desktop PDF reader for working through long documents. Open several 
 
 **[Download Markup for Windows x64](https://github.com/afoll/markup/releases/latest)** · Choose the installer or extract the portable ZIP and run `Markup.exe`. Both builds are unsigned and use the same local library.
 
-![Markup with three PDF tabs and a selected passage in a sample gardening guide](docs/reader.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/reader-dark.png">
+  <img src="docs/reader.png" alt="Markup 1.7.2 showing an annotated PDF with page thumbnails on the left and a list of highlights, underlines and strikethroughs on the right">
+</picture>
 
 [Reader guide and shortcuts](docs/reader.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Privacy and security](SECURITY.md)
 
