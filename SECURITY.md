@@ -14,7 +14,7 @@ In private, include the version or commit, operating system, affected workflow, 
 - The SQLite library holds paths, content fingerprints, text marks, bookmarks, comments, notes, preferences and reading positions in plain text. Clearing the recent list hides entries while leaving their library records intact. Marked passages can include content from password-protected PDFs.
 - Recognized text can be saved in the app profile using IndexedDB. Turn off local saving to keep new results in memory. Password prompts automatically disable the persistent OCR cache for that document. See the [reader guide](docs/reader.md) for clearing saved recognition data.
 - Annotated copies retain the source PDF’s contents, metadata and existing annotations. Shared highlights, underlines and strikethroughs include their selected text. Shared comments include their full text. Bookmark notes and cached OCR are opt-in for this export. Text marks cannot redact information.
-- A searchable copy includes an extractable text layer. Markdown exports include the selected text, notes and comments. Review exported files before sharing.
+- A searchable copy includes extractable text. Active overrides rebuild the visible content of affected pages with new OCR. Existing annotations, previously quoted text and document metadata can still contain information from the original. Rebuilding cannot safely redact a PDF. Review PDF and Markdown exports before sharing.
 
 ## Dependency review
 

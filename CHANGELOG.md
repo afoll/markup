@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.0
+
+- Redo English OCR on pages with garbled or incomplete text. Choose a page, a range or the whole document. Switch between the original text and OCR without running recognition again.
+- Find, copying and new text marks use the selected text. Saved choices follow the document across windows. Earlier annotations keep their saved quotations.
+- Searchable and annotated PDF copies can rebuild pages with replacement OCR, keeping a single searchable layer. Markup shows which pages will be rebuilt before saving. Ordinary scans retain their original images.
+
 ## 1.9.0
 
 - Browse and search the PDF’s own chapters in **Outline**. Follow embedded links to other pages, footnotes and endnotes. **Alt+←** returns to your reading position and **Alt+→** goes forward. Web links show a confirmation before opening in your browser.

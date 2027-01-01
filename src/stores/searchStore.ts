@@ -7,7 +7,7 @@ import { useDocumentStore } from './documentStore'
 const indexes = new WeakMap<PDFDocumentProxy, Map<number, ReturnType<typeof indexPage>>>()
 let request = 0
 
-// OCR may have replaced one or more previously empty text layers.
+// A new OCR result or a switch back to PDF text changes all source offsets.
 export function refreshSearch(pageNum?: number) {
   const { pdfDocument } = useDocumentStore.getState()
   if (!pdfDocument) return

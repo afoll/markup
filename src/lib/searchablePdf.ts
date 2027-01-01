@@ -8,8 +8,8 @@ import type { TextItem } from 'pdfjs-dist/types/src/display/api'
 
 export type OcrLayers = Map<number, TextItem[]>
 
-// Add a text stream to the original pages without re-rendering the scan,
-// re-encoding its images or turning pages with native text into pictures.
+// Add one invisible layer to each original scan or freshly rebuilt page.
+// Pages with active native text must never appear in this set.
 export async function addRecognizedText(pdf: PDFDocument, layers: OcrLayers, fontBytes: Uint8Array) {
   if (!layers.size) throw Error('Recognize some text before saving a searchable copy.')
   pdf.registerFontkit(fontkit)

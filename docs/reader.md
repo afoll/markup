@@ -80,8 +80,8 @@ To style a bookmark title, open its **⋯** menu on the left. Choose a color, **
 
 1. Open the document in Markup and choose **⋯ → Save annotated PDF…** or press **Ctrl+Shift+S**.
 2. Choose which marks to share. **Highlights**, **Underlines**, **Strikethroughs**, **Comments** and **Bookmarks** each have a separate checkbox.
-3. If you also want to share bookmark notes, select **Add bookmark notes as comments**. Each note appears as a comment near the right edge of the bookmarked page. On scans you can also select **Include recognized text** for pages you have already processed. Both extras start unchecked.
-4. Choose **Save a copy…** and pick a new file name. The suggested name ends in ` - annotated.pdf`. Send that file to your recipient.
+3. If you also want to share bookmark notes, select **Add bookmark notes as comments**. Each note appears as a comment near the right edge of the bookmarked page. Select **Include recognized text** to share active OCR. Markup shows which pages it needs to [rebuild](#save-a-searchable-pdf). Both extras start unchecked.
+4. Choose **Save a copy…** or **Save rebuilt copy…** and pick a new file name. The suggested name ends in ` - annotated.pdf`. Send that file to your recipient.
 
 Recipients can open comment pins or use the Comments panel in a PDF reader. The Bookmarks or Outline panel lists your bookmarks after any existing chapters. The copy includes nested headings, title colors, bold and italic. Some preview apps hide comments or ignore bookmark formatting. Try a reader with annotation support if a preview omits them.
 
@@ -91,19 +91,29 @@ Review the copy before sharing. It keeps the source PDF’s existing annotations
 
 ## Search a scan
 
-Choose **More options → Recognize text** and select the current page or all pages. English text recognition runs locally using the bundled Tesseract engine and skips pages that already have text. You can cancel during a long document. Completed pages remain searchable and selectable. Check quotations against the scan because recognition can make mistakes.
+Choose **⋯ → Recognize text…**. Select **Current page**, **All pages** or **Page range**. Use the page numbers shown in the toolbar, for example `2, 6–7, 10`. Markup processes each selected page once. English recognition runs locally and normally skips pages that already have text.
 
-By default, Markup saves recognized text on this computer in the app profile's IndexedDB storage. Uncheck **Save recognized text on this computer** to keep new results only while the PDF is open. Markup uses this temporary mode automatically when it prompts for a PDF password. Use **Clear recognized text** in the same dialog to remove this PDF's recognized text while keeping your annotations.
+### Replace garbled or incomplete text
+
+1. Try **Current page** on a page where copying a sentence drops words or Find misses a visible phrase.
+2. Check **Recognize pages that already have text**, then choose **Recognize**. Markup reads the page image and uses the result for Find, selection, copying and new text marks. The page still looks the same.
+3. Check a few names, dates and quotations against the printed page. If the result helps, repeat for a range or the whole document. Running recognition again replaces previous OCR on the pages it successfully reads.
+
+Return to **Recognize text…** and choose **Use original text** or **Use OCR text** for the selected pages. Switching is immediate and keeps both versions available. Only one is used at a time. Existing annotations keep their positions and the quotations you saved earlier. Canceling a batch keeps completed pages. If OCR finds nothing on a page, its previous text stays in use.
+
+By default, Markup saves OCR and the text choice on this computer. Other views of the same document receive saved changes. Uncheck **Save recognized text on this computer** to keep new results in the current tab until you close it. This is automatic when Markup prompts for a PDF password. **Clear recognized text** removes saved and temporary OCR for this document in the current view and leaves your annotations intact.
 
 ## Save a searchable PDF
 
-Open the original scan and choose **⋯ → Save searchable PDF…**. Markup reuses any text it has already recognized. If only part of the file has been processed, check **Recognize remaining scans before saving** to cover the rest. Otherwise, unprocessed scans stay image-only. Choose where to save the new file. The suggested name ends in ` - searchable.pdf`.
+Choose **⋯ → Save searchable PDF…**. The copy contains the whole document and all active OCR. **Recognize remaining scans before saving** covers unprocessed textless pages. Use **Choose pages or redo OCR…** to [override existing text](#replace-garbled-or-incomplete-text). You can also check **Save a searchable PDF when finished** in **Recognize text…**. The separate local saving option controls only Markup’s cache.
 
-For a new scan, you can also use **⋯ → Recognize text…**, select **All pages** and check **Save a searchable PDF when finished**. The separate option to save recognized text on this computer controls Markup's local cache.
+- **Ordinary scans** keep their original images and gain an invisible, searchable layer.
+- **Pages using OCR instead of existing text** are listed before export. **Save rebuilt copy…** renders the visible page as a high-resolution image and adds only the new OCR text. This prevents duplicate search results. Rebuilt pages may increase file size, look softer at high zoom or lose accessibility tags and vector detail.
+- **Other pages** keep their original content. To exclude an override, switch that page back to **Use original text** before exporting.
 
-The copy keeps all pages, original images and existing PDF text. The invisible text layer makes recognized words searchable, selectable and copyable in other PDF readers. Clear the local cache any time without affecting the exported file. This command leaves Markup annotations in your library. To include them with the recognized text, use [Save annotated PDF](#save-an-annotated-pdf) on the original scan.
+The suggested name ends in ` - searchable.pdf`. The original cannot be the destination. Clearing Markup’s local OCR does not affect exported copies. To share marks, comments or bookmarks with OCR, choose [Save annotated PDF](#save-an-annotated-pdf) and check **Include recognized text**.
 
-Check names, figures and quotes against the page before relying on OCR. Blank or unreadable pages may have no text. Anyone with the exported file can extract the recognized text. Use an unencrypted, unsigned PDF for export. The original file cannot be selected as the destination.
+Use an unsigned, unencrypted PDF. Anyone with the copy can extract recognized text. Check important passages against the page before sharing. Rebuilding is unsuitable for redaction.
 
 ## Keyboard shortcuts
 

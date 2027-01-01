@@ -102,7 +102,7 @@ function PDFPage({ pageNumber, scale }: PDFPageProps) {
   const { host, failed, pixels } = usePageCanvas(page, scale)
   const textLayerRef = useRef<HTMLDivElement>(null)
   const [layer, setLayer] = useState<TextLayer | null>(null)
-  const recognized = useDocumentStore(s => s.recognized.has(pageNumber))
+  const recognition = useDocumentStore(s => s.recognition.get(pageNumber))
 
   useEffect(() => {
     const { pdfDocument, getPageDimensions } = useDocumentStore.getState()
@@ -149,7 +149,7 @@ function PDFPage({ pageNumber, scale }: PDFPageProps) {
       textLayer?.cancel()
       container.replaceChildren()
     }
-  }, [page, pageNumber, recognized])
+  }, [page, pageNumber, recognition])
 
   useLayoutEffect(() => {
     if (layer && page) layer.update({ viewport: page.getViewport({ scale }) })
@@ -158,7 +158,7 @@ function PDFPage({ pageNumber, scale }: PDFPageProps) {
   return (
     <>
       <div ref={host} className="absolute inset-0 select-none" aria-hidden="true" />
-      <div ref={textLayerRef} className="textLayer" data-recognized={recognized}
+      <div ref={textLayerRef} className="textLayer" data-recognized={!!recognition?.active}
         style={{ '--total-scale-factor': scale * (page?.userUnit ?? 1) } as CSSProperties}
       />
       {page && <PDFLinks page={page} scale={scale} />}

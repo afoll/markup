@@ -52,7 +52,9 @@ export async function recognizePage(
   const canvas = document.createElement('canvas')
   canvas.width = Math.ceil(viewport.width)
   canvas.height = Math.ceil(viewport.height)
-  const render = page.render({ canvas, viewport })
+  // Annotations are separate PDF objects. Never OCR a sticky note or widget
+  // into the page text in addition to retaining the original annotation.
+  const render = page.render({ canvas, viewport, annotationMode: 0 })
 
   // terminate() alone leaves Tesseract's pending recognize promise hanging.
   // Race each stage so cancellation also works during worker startup.

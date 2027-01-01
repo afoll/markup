@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { Recognition } from '../lib/recognition'
 import type { ViewMode } from '../lib/viewModes'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import type { BookmarkRecord as Bookmark, HighlightRecord as Highlight, HighlightColor, PDFRect } from '../../electron/api'
@@ -28,8 +29,7 @@ export interface SearchMatch {
 export interface DocumentStore {
   pdfDocument: PDFDocumentProxy | null
   fingerprint: string | null
-  recognized: Set<number>
-  temporaryText: Map<number, TextContent>
+  recognition: Map<number, Recognition>
   fileUrl: string | null
   fileName: string | null
   numPages: number

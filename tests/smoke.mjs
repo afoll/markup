@@ -6,6 +6,7 @@ import path from 'node:path'
 import { _electron as electron } from 'playwright-core'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { makePDF } from './long-document.mjs'
+import { checkOcrOverrides } from './ocr-override-smoke.mjs'
 import { checkNavigation } from './navigation-smoke.mjs'
 import { makeFieldGuide, makeHandout, makeScan } from './reader-documents.mjs'
 
@@ -981,7 +982,9 @@ try {
   await click('More options')
   await click('Recognize text…')
   await page.getByText(/For password-protected files/).waitFor()
-  assert.equal(await page.getByRole('checkbox').count(), 0)
+  assert.equal(await page.getByRole('dialog').getByRole('checkbox').count(), 1)
+  await page.getByLabel('Recognize pages that already have text').waitFor()
+  assert.equal(await page.getByLabel('Save a searchable PDF when finished').count(), 0)
   await key('Escape')
   await closeAndReturn(guide, sample)
   console.log('Password retry, cancellation, unlock and temporary-only recognition OK')
@@ -1004,7 +1007,7 @@ try {
   }, searchable)
   await page.getByLabel('Save a searchable PDF when finished').check()
   await shot('recognition')
-  await click('Recognize')
+  await click('Recognize and save…')
   await page.locator('[data-recognized="true"] span').first().waitFor({ state: 'attached', timeout: 30000 })
   await page.getByText(/Searchable PDF saved/).waitFor({ timeout: 15000 })
   assert.ok((await readFile(searchable)).length > 1000)
@@ -1207,6 +1210,7 @@ try {
   console.log('History clearing preserves annotations. Save failure and retry OK')
   await checkMultiOpenAndMove()
   await checkNavigation()
+  await checkOcrOverrides()
   assert.deepEqual(errors, [])
 } catch (error) {
   if (page && !page.isClosed()) {

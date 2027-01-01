@@ -14,8 +14,9 @@ import { headingChoices } from '../lib/bookmarkTree'
 import CommentEditor from './CommentEditor'
 import { modifier } from '../hooks/useKeyboardShortcuts'
 import { useDocumentStore } from '../stores/documentStore'
-import { useViewStore } from '../stores/viewStore'
-import { recognize, clearRecognition, saveAnnotatedCopy } from '../lib/pdfTasks'
+import RecognitionForm, { RebuildNotice } from './RecognitionForm'
+import { activeRecognition, allPages, pageCount } from '../lib/recognition'
+import { recognize, saveAnnotatedCopy } from '../lib/pdfTasks'
 
 function Dialog({ title, close, children, wide }: { title: string, close: () => void, children: ReactNode, wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -232,7 +233,10 @@ function AnnotatedPdfDialog() {
   const highlights = useHighlightStore(s => s.highlights)
   const comments = useCommentStore(s => s.comments)
   const bookmarks = useBookmarkStore(s => s.bookmarks)
-  const recognized = useDocumentStore(s => s.recognized.size)
+  const results = activeRecognition(useDocumentStore(s => s.recognition))
+  const recognized = results.length
+  const replacements = results.filter(([, entry]) => entry.replacesText).map(([number]) => number)
+  const [includeOcr, setIncludeOcr] = useState(false)
   const notes = Array.from(bookmarks.values()).filter(mark => mark.note?.trim()).length
   const marks = Array.from(highlights.values())
   const counts = { highlight: 0, underline: 0, strikethrough: 0 }
@@ -256,7 +260,7 @@ function AnnotatedPdfDialog() {
           comments: selected.comments ? Array.from(comments.values()) : [],
           bookmarks: selected.bookmarks ? Array.from(bookmarks.values()) : [],
           includeBookmarkNotes: form.has('notes'),
-          includeOcr: form.has('ocr'),
+          includeOcr: includeOcr && recognized > 0,
         })
       }}>
         <p className="text-gray-600">Anyone with the copy can read what you include. Your original PDF stays unchanged.</p>
@@ -276,11 +280,12 @@ function AnnotatedPdfDialog() {
           )}
           {recognized > 0 && (
             <label className="flex items-center gap-2">
-              <input type="checkbox" name="ocr" />
+              <input type="checkbox" checked={includeOcr} onChange={e => setIncludeOcr(e.target.checked)} />
               Include recognized text ({recognized} {recognized === 1 ? 'page' : 'pages'})
             </label>
           )}
         </fieldset>
+        {includeOcr && replacements.length > 0 && <RebuildNotice pages={replacements} />}
         <p className="text-xs text-gray-500">
           {highlights.size + comments.size + bookmarks.size === 0
             ? 'Add a text mark, comment or bookmark to this document first.'
@@ -288,7 +293,7 @@ function AnnotatedPdfDialog() {
         </p>
         <div className="flex items-center justify-end gap-4">
           <button type="button" onClick={close}>Cancel</button>
-          <button className="primary disabled:opacity-50" disabled={!canSave}>Save a copy…</button>
+          <button className="primary disabled:opacity-50" disabled={!canSave}>{includeOcr && replacements.length ? 'Save rebuilt copy…' : 'Save a copy…'}</button>
         </div>
       </form>
     </Dialog>
@@ -296,24 +301,34 @@ function AnnotatedPdfDialog() {
 }
 
 function SearchablePdfDialog() {
-  const count = useDocumentStore(s => s.recognized.size)
-  const [complete, setComplete] = useState(!count)
+  const numPages = useDocumentStore(s => s.numPages)
+  const recognition = useDocumentStore(s => s.recognition)
+  const results = activeRecognition(recognition)
+  const count = results.length
+  const replacements = results.filter(([, entry]) => entry.replacesText).map(([number]) => number)
+  const [scanMore, setScanMore] = useState(false)
+  const complete = recognition.size < numPages && (!count || scanMore)
   const close = () => useUIStore.setState({ pdfDialog: false })
   return (
     <Dialog title="Save searchable PDF" close={close}>
       <form className="space-y-4" onSubmit={event => {
         event.preventDefault()
         const remember = new FormData(event.currentTarget).has('remember')
-        void recognize(complete ? 'all' : 'existing', remember, true)
+        void recognize({ pages: complete ? allPages(numPages) : [], remember, savePdf: true })
       }}>
-        <p className="text-gray-600">Save a copy with all the original pages and an invisible text layer. Bookmarks, comments and text marks stay in Markup.</p>
+        <p className="text-gray-600">Save a copy with searchable, selectable text. Your original PDF stays unchanged. Markup annotations stay in your library.</p>
         {count ? <>
-          <p>Markup has recognized text on {count} {count === 1 ? 'page' : 'pages'}.</p>
-          <label className="flex items-start gap-2">
-            <input className="mt-1" type="checkbox" checked={complete} onChange={e => setComplete(e.target.checked)} />
+          <p>Markup OCR is active on {pageCount(count)}.</p>
+          {replacements.length > 0 && <RebuildNotice pages={replacements} />}
+          {recognition.size < numPages && <label className="flex items-start gap-2">
+            <input className="mt-1" type="checkbox" checked={complete} onChange={e => setScanMore(e.target.checked)} />
             Recognize remaining scans before saving
-          </label>
-        </> : <p>Markup will recognize scanned English text on this device before saving. Pages with existing text are skipped.</p>}
+          </label>}
+        </> : complete && <p>Markup will recognize scanned English text on this device before saving. Pages with existing text are skipped.</p>}
+        {recognition.size > count && <p>Pages switched back to the original text will keep it. To use their saved OCR, choose pages below.</p>}
+        <button type="button" className="text-action" onClick={() => useUIStore.setState({ pdfDialog: 'recognizeAndSave' })}>
+          Choose pages or redo OCR…
+        </button>
         {complete && <label className="flex items-start gap-2">
           <input className="mt-1" type="checkbox" name="remember" defaultChecked />
           Keep recognized text in Markup too
@@ -321,50 +336,18 @@ function SearchablePdfDialog() {
         <p className="text-xs text-gray-500">{complete ? 'Recognition can take a few minutes. Check important quotes against the scan.' : 'Scans without recognized text will remain image-only.'}</p>
         <div className="flex items-center justify-end gap-4">
           <button type="button" onClick={close}>Cancel</button>
-          <button className="primary">{complete ? 'Recognize and save…' : 'Save a copy…'}</button>
+          <button className="primary" disabled={!complete && !count}>{complete ? 'Recognize and save…' : replacements.length ? 'Save rebuilt copy…' : 'Save a copy…'}</button>
         </div>
       </form>
     </Dialog>
   )
 }
 
-function RecognitionDialog() {
-  const page = useViewStore(s => s.currentPage)
-  const { fingerprint, recognized, numPages } = useDocumentStore.getState()
+function RecognitionDialog({ save }: { save: boolean }) {
   const close = () => useUIStore.setState({ pdfDialog: false })
   return (
-    <Dialog title="Recognize text" close={close}>
-      <form className="space-y-4" onSubmit={event => {
-        event.preventDefault()
-        const form = new FormData(event.currentTarget)
-        void recognize(form.get('pages') === 'all' ? 'all' : 'current', form.has('remember'), form.has('export'))
-      }}>
-        <p className="text-gray-600">Make scanned English text searchable and selectable. Recognition runs on this device and skips pages that already have text.</p>
-        <fieldset className="grid gap-2">
-          <legend className="sr-only">Pages to recognize</legend>
-          <label className="flex items-center gap-2">
-            <input type="radio" name="pages" value="current" defaultChecked /> Current page ({page})
-          </label>
-          {numPages > 1 && <label className="flex items-center gap-2">
-            <input type="radio" name="pages" value="all" /> All pages ({numPages})
-          </label>}
-        </fieldset>
-        {fingerprint ? <div className="grid gap-2">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" name="remember" defaultChecked /> Save recognized text on this computer
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" name="export" /> Save a searchable PDF when finished
-          </label>
-        </div> : <p className="text-sm text-gray-500">For password-protected files, recognized text is available only until you close the document.</p>}
-        <p className="text-xs text-gray-500">Recognition can make mistakes. Check quotes against the original page.</p>
-        <div className="flex items-center justify-end gap-3">
-          {recognized.size > 0 && <button type="button" className="mr-auto text-danger text-xs" onClick={() => {
-            if (confirm('Clear recognized text for this PDF? Your annotations will be kept.')) void clearRecognition()
-          }}>Clear recognized text</button>}
-          <button className="primary">Recognize</button>
-        </div>
-      </form>
+    <Dialog title="Recognize text" close={close} wide>
+      <RecognitionForm close={close} save={save} />
     </Dialog>
   )
 }
@@ -448,7 +431,7 @@ export default function Dialogs() {
   if (pdfDialog === 'updates') return <UpdateDialog />
   if (pdfDialog === 'searchable') return <SearchablePdfDialog />
   if (pdfDialog === 'annotated') return <AnnotatedPdfDialog />
-  if (pdfDialog === 'recognize') return <RecognitionDialog />
+  if (pdfDialog === 'recognize' || pdfDialog === 'recognizeAndSave') return <RecognitionDialog save={pdfDialog === 'recognizeAndSave'} />
   if (editor) return 'title' in editor ? <BookmarkEditor editor={editor} /> : <CommentEditor editor={editor} />
   if (showShortcuts) return (
     <Dialog key="shortcuts" title="Keyboard shortcuts" close={() => useUIStore.setState({ shortcuts: false })}>

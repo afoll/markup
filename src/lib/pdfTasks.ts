@@ -1,9 +1,10 @@
 import { create } from 'zustand'
+import { AnnotationMode, OPS } from 'pdfjs-dist'
 import { useDocumentStore } from '../stores/documentStore'
-import { useViewStore } from '../stores/viewStore'
 import { notify, showError, useUIStore } from '../stores/uiStore'
-import { refreshSearch } from '../stores/searchStore'
-import { forgetText, rememberText } from './textCache'
+import { forgetText, rememberText, setTextSource } from './textCache'
+import { activeRecognition, hasText, pageCount, type Recognition } from './recognition'
+import { applyRecognition, publishRecognition } from './recognitionState'
 import { recognizePage, stopOCR } from './ocr'
 import { exportPdf, type AnnotatedCopy } from './exportPdf'
 
@@ -22,9 +23,12 @@ export function showRecognition() {
 
 export function showSearchableExport() {
   if (running) return
-  const { fingerprint, recognized, numPages } = useDocumentStore.getState()
+  const { fingerprint, recognition, numPages } = useDocumentStore.getState()
   if (!fingerprint) return showError('Searchable PDF export is unavailable for password-protected files.')
-  if (recognized.size === numPages) return void recognize('existing', false, true)
+  const results = activeRecognition(recognition)
+  if (results.length === numPages && results.every(([, item]) => !item.replacesText)) {
+    return void recognize({ pages: [], savePdf: true })
+  }
   useUIStore.setState({ pdfDialog: 'searchable' })
 }
 
@@ -38,19 +42,41 @@ export function cancelPdfTask() {
   running?.abort()
 }
 
-export async function clearRecognition() {
+export function clearRecognition() {
   const { pdfDocument, fingerprint } = useDocumentStore.getState()
-  if (running || !pdfDocument) return
-  useUIStore.setState({ pdfDialog: false })
-  try {
-    if (fingerprint) await forgetText(fingerprint)
-    if (pdfDocument !== useDocumentStore.getState().pdfDocument) return
-    useDocumentStore.setState({ recognized: new Set(), pageTexts: new Map(), temporaryText: new Map() })
-    refreshSearch()
+  if (!pdfDocument) return
+  return runTask(async (_signal, current) => {
+    if (fingerprint) {
+      await forgetText(fingerprint)
+      publishRecognition(fingerprint)
+    }
+    if (!current()) return
+    const changes = new Map<number, undefined>()
+    for (const page of useDocumentStore.getState().recognition.keys()) changes.set(page, undefined)
+    applyRecognition(changes)
     notify('Recognized text cleared. Your annotations are saved.')
-  } catch (error) {
-    showError(error)
-  }
+  })
+}
+
+export function switchTextSource(pages: number[], active: boolean) {
+  const { fingerprint, recognition } = useDocumentStore.getState()
+  return runTask(async (_signal, current) => {
+    const changes = new Map<number, Recognition>()
+    const saved: number[] = []
+    for (const page of pages) {
+      const entry = recognition.get(page)
+      if (!entry || entry.active === active) continue
+      if (!entry.temporary) saved.push(page)
+      changes.set(page, { ...entry, active })
+    }
+    if (fingerprint && saved.length) {
+      await setTextSource(fingerprint, saved, active)
+      publishRecognition(fingerprint, saved)
+    }
+    if (!current()) return
+    applyRecognition(changes)
+    notify('Using ' + (active ? 'OCR' : 'original') + ' text on ' + pageCount(changes.size) + '.')
+  })
 }
 
 // Keep a single cancellable job per tab. Once the native chooser opens,
@@ -77,8 +103,11 @@ async function runTask(work: (signal: AbortSignal, current: () => boolean) => Pr
 function saveCopy(signal: AbortSignal, selection?: AnnotatedCopy) {
   const kind = selection ? 'annotated' : 'searchable'
   usePdfTask.setState({ task: { label: 'Preparing ' + kind + ' PDF…' } })
-  return exportPdf(signal, () =>
-    usePdfTask.setState({ task: { label: 'Saving ' + kind + ' PDF…', saving: true } }), selection)
+  return exportPdf(signal,
+    () => usePdfTask.setState({ task: { label: 'Saving ' + kind + ' PDF…', saving: true } }),
+    (page, position, total) => usePdfTask.setState({
+      task: { label: 'Rebuilding page ' + page + ' (' + position + ' of ' + total + ')', progress: (position - 1) / total },
+    }), selection)
 }
 
 export function saveAnnotatedCopy(selection: AnnotatedCopy) {
@@ -87,65 +116,84 @@ export function saveAnnotatedCopy(selection: AnnotatedCopy) {
   })
 }
 
-export async function recognize(pages: 'current' | 'all' | 'existing', remember: boolean, savePdf: boolean) {
+interface RecognitionOptions {
+  pages: number[]
+  remember?: boolean
+  savePdf?: boolean
+  override?: boolean
+}
+
+export async function recognize({ pages, remember, savePdf, override }: RecognitionOptions) {
   const { pdfDocument, fingerprint, getPageText } = useDocumentStore.getState()
   if (running || !pdfDocument) return
-  const from = pages === 'current' ? useViewStore.getState().currentPage : 1
-  const to = pages === 'existing' ? 0 : pages === 'all' ? pdfDocument.numPages : from
-  const total = to - from + 1
   let count = 0
   let empty = 0
   let failedCache = false
   await runTask(async (signal, current) => {
-    for (let page = from; page <= to; page++) {
-      if (!current() || signal.aborted) break
+    for (const [index, page] of pages.entries()) {
+      if (!current() || signal.aborted) return
       const update = (value: number) => {
-        const label = 'Recognizing page ' + page + (total > 1 ? ' of ' + total : '')
-        if (!signal.aborted) usePdfTask.setState({ task: { label, progress: (page - from + value) / total } })
+        const label = 'Recognizing page ' + page + (pages.length > 1 ? ' (' + (index + 1) + ' of ' + pages.length + ')' : '')
+        if (!signal.aborted) usePdfTask.setState({ task: { label, progress: (index + value) / pages.length } })
       }
       update(0)
-      const text = await getPageText(page)
-      if (text.items.some(item => 'str' in item && item.str.trim())) continue
+      const previous = useDocumentStore.getState().recognition.get(page)
+      // Do not silently reactivate deliberately disabled OCR. A forced retry
+      // must compare with the PDF, never the currently active OCR result.
+      if (!override && previous) continue
+      let replacesText = previous?.replacesText
+      if (replacesText === undefined) {
+        try {
+          replacesText = hasText(await getPageText(page))
+        } catch (error) {
+          if (!override) throw error
+          // Failed extraction is not evidence of an empty page. Rebuild it
+          // on export rather than appending a second hidden text layer.
+          replacesText = true
+        }
+      }
+      if (replacesText && !override) continue
       signal.throwIfAborted()
       const proxy = await pdfDocument.getPage(page)
+      if (override && !replacesText) {
+        // A malformed font or off-page glyphs can leave extraction empty
+        // even when other viewers can still read the old text operators.
+        const ops = await proxy.getOperatorList({ annotationMode: AnnotationMode.DISABLE })
+        replacesText = ops.fnArray.some(op => op === OPS.showText || op === OPS.showSpacedText)
+      }
       const result = await recognizePage(proxy, signal, update)
-      if (signal.aborted || !current()) break
-      if (!result.items.length) { empty++; continue }
+      if (signal.aborted || !current()) return
+      if (!hasText(result)) { empty++; continue }
       let saved = false
       if (remember && fingerprint && !failedCache) {
         try {
-          await rememberText(fingerprint, page, result)
+          await rememberText(fingerprint, page, result, replacesText)
           saved = true
+          publishRecognition(fingerprint, [page])
         } catch {
           failedCache = true
         }
       }
-      if (!current()) break
-      useDocumentStore.setState(state => {
-        const pageTexts = new Map(state.pageTexts)
-        pageTexts.delete(page)
-        return {
-          pageTexts, recognized: new Set(state.recognized).add(page),
-          temporaryText: saved ? state.temporaryText : new Map(state.temporaryText).set(page, result),
-        }
-      })
+      if (!current()) return
+      applyRecognition(new Map([[page, { active: true, replacesText, temporary: saved ? undefined : result }]]))
       count++
     }
     if (signal.aborted || !current()) return
-    const recognized = useDocumentStore.getState().recognized.size
-    if (savePdf && recognized) {
+    const recognized = activeRecognition(useDocumentStore.getState().recognition).length
+    const warning = failedCache ? ' OCR is temporary because local storage failed.' : ''
+    const skipped = empty ? ' Kept the previous text where OCR found nothing.' : ''
+    if (savePdf && recognized && !(override && !count)) {
       await stopOCR()
       signal.throwIfAborted()
       const saved = await saveCopy(signal)
-      if (saved && current()) {
-        const pages = recognized === 1 ? '1 page' : recognized + ' pages'
-        notify('Searchable PDF saved. Recognized text on ' + pages + '.')
+      if (current()) {
+        if (saved) notify('Searchable PDF saved. Recognized text on ' + pageCount(recognized) + '.' + skipped + warning)
+        else if (failedCache) notify(warning.trim())
       }
       return
     }
-    if (failedCache) notify('Recognized text is available for this session. Local storage failed.')
-    else if (count) notify(`Recognized text on ${count} ${count === 1 ? 'page' : 'pages'}.${empty ? ' Some scans had no readable text.' : ''}`)
-    else notify(empty ? 'No readable English text found on the scanned pages.' : 'These pages already have searchable text.')
+    if (count) notify('Recognized text on ' + pageCount(count) + '.' + skipped + warning)
+    else notify(empty ? 'No readable English text found. Previous text kept.'
+      : 'These pages already have text. Select “Recognize pages that already have text” to try OCR.')
   })
-  if (count && useDocumentStore.getState().pdfDocument === pdfDocument) refreshSearch()
 }

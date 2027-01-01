@@ -40,7 +40,8 @@ The first run may download Electron. Drag a PDF into the window or press **Ctrl+
 - [Group bookmarks under collapsible headings](docs/reader.md#organize-bookmarks). Select several to move them together. Use **⋯** to change a title’s color, bold or italic. Browse **Text marks** and **Comments** on the right.
 - Press **Ctrl+Shift+S** to [save an annotated PDF](docs/reader.md#save-an-annotated-pdf) with the text marks, comments and bookmarks you choose. You can include bookmark notes and recognized text. The original stays unchanged.
 - Press **Ctrl+E** to export text marks, comments, bookmarks and notes as Markdown.
-- Choose **⋯ → Save searchable PDF** to make a copy with selectable text. Markup reuses previous OCR and can recognize any remaining scans. Check names, numbers and quotations against the original.
+- If a scan has missing or garbled text, choose **⋯ → Recognize text** and check **Recognize pages that already have text**. [Try one page, select a range or switch back to the original](docs/reader.md#replace-garbled-or-incomplete-text).
+- Choose **⋯ → Save searchable PDF** to share OCR. Markup rebuilds pages that use OCR in place of existing text so recipients get one searchable layer. Check names, numbers and quotations against the original.
 
 ## Files and privacy
 
